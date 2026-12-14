@@ -1,7 +1,5 @@
 # Callbox
 
-**GitHub:** https://github.com/grundleswab · **Project status / in-progress notes:** [STATUS.md](STATUS.md)
-
 An always-on, self-hosted video callbox. A visitor opens the Callbox page and
 asks to talk. The request rings on the host machine, the host accepts, and a
 peer-to-peer WebRTC video call starts in a dedicated Chromium app window.
