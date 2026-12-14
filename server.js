@@ -1,0 +1,1238 @@
+#!/usr/bin/env node
+'use strict';
+
+/*
+ * Callbox server
+ *
+ * One process: serves the visitor page and the host console, and relays
+ * WebRTC signaling over a WebSocket. Media flows peer-to-peer; this server
+ * never sees audio or video.
+ *
+ * Design notes:
+ *  - Only one host connection is allowed. Visitors request a call, the host
+ *    accepts or declines, and a single room is active at a time.
+ *  - The host key is compared in constant time and never logged.
+ *  - The HTTP server binds to 127.0.0.1 by default; Tailscale Funnel (or any
+ *    HTTPS reverse proxy) is the intended way to expose it.
+ */
+
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { spawn } = require('node:child_process');
+
+let WebSocketServer;
+try {
+  ({ WebSocketServer } = require('ws'));
+} catch {
+  console.error('Callbox: missing dependency "ws". Run `npm install` in ' + __dirname);
+  process.exit(1);
+}
+
+const APP_DIR = __dirname;
+const PUBLIC_DIR = path.join(APP_DIR, 'public');
+const SITE_DIR = path.join(APP_DIR, 'site');
+const CALLBOX_BASE = '/callbox';
+const WS_OPEN = 1;
+const MAX_MESSAGE_BYTES = 128 * 1024;
+
+const DEFAULTS = {
+  port: 8080,
+  host: '127.0.0.1',
+  siteName: 'Callbox',
+  ownerName: 'the host',
+  hostKey: '',
+  publicUrl: '',
+  requestTimeoutSec: 45,
+  maxQueue: 3,
+  acceptingCalls: true,
+  trustedCallers: [],
+  ringCommand: '',
+  turnUrl: '',
+  turnUsername: '',
+  turnPassword: ''
+};
+
+const argv = process.argv.slice(2);
+const argValue = (name) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+
+if (argv.includes('-h') || argv.includes('--help')) {
+  console.log(`Callbox server
+
+Usage: node server.js [options]
+
+Options:
+  --config <path>     Config file (default: ~/.config/callbox/config.json,
+                      falling back to ./data/config.json)
+  --port <number>     Override the configured port
+  --host <address>    Bind address (default 127.0.0.1)
+  --print-host-url    Print the local host console URL and exit
+  --rotate-key        Generate a new host key, save it, and exit
+  -h, --help          Show this help
+
+Environment:
+  CALLBOX_CONFIG, CALLBOX_PORT, CALLBOX_HOST, CALLBOX_SITE_NAME,
+  CALLBOX_OWNER_NAME, CALLBOX_PUBLIC_URL, CALLBOX_RING_CMD,
+  CALLBOX_STUN (comma-separated STUN URLs, or "none"),
+  TURN_URL, TURN_USERNAME, TURN_PASSWORD
+`);
+  process.exit(0);
+}
+
+function resolveConfigPath() {
+  const cli = argValue('--config');
+  if (cli) return path.resolve(cli);
+  if (process.env.CALLBOX_CONFIG) return path.resolve(process.env.CALLBOX_CONFIG);
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const userPath = path.join(xdg, 'callbox', 'config.json');
+  if (fs.existsSync(userPath)) return userPath;
+  return path.join(APP_DIR, 'data', 'config.json');
+}
+
+const CONFIG_PATH = resolveConfigPath();
+const CONFIG_DIR = path.dirname(CONFIG_PATH);
+
+function isValidKey(value) {
+  return typeof value === 'string' && /^[a-f0-9]{32,}$/.test(value);
+}
+
+function clampInt(value, fallback, min, max) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function loadConfig() {
+  let raw = {};
+  if (fs.existsSync(CONFIG_PATH)) {
+    try {
+      raw = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    } catch (err) {
+      console.error(`Callbox: cannot read ${CONFIG_PATH}: ${err.message}`);
+      process.exit(1);
+    }
+  }
+
+  const cfg = { ...DEFAULTS, ...raw };
+
+  if (process.env.CALLBOX_PORT) cfg.port = process.env.CALLBOX_PORT;
+  if (process.env.CALLBOX_HOST) cfg.host = process.env.CALLBOX_HOST;
+  if (process.env.CALLBOX_SITE_NAME) cfg.siteName = process.env.CALLBOX_SITE_NAME;
+  if (process.env.CALLBOX_OWNER_NAME) cfg.ownerName = process.env.CALLBOX_OWNER_NAME;
+  if (process.env.CALLBOX_PUBLIC_URL) cfg.publicUrl = process.env.CALLBOX_PUBLIC_URL;
+  if (process.env.CALLBOX_RING_CMD) cfg.ringCommand = process.env.CALLBOX_RING_CMD;
+
+  cfg.port = clampInt(cfg.port, DEFAULTS.port, 1, 65535);
+  cfg.requestTimeoutSec = clampInt(cfg.requestTimeoutSec, DEFAULTS.requestTimeoutSec, 10, 300);
+  cfg.maxQueue = clampInt(cfg.maxQueue, DEFAULTS.maxQueue, 0, 10);
+  cfg.acceptingCalls = cfg.acceptingCalls !== false;
+  cfg.trustedCallers = sanitizeTrustedCallers(cfg.trustedCallers);
+  cfg.host = String(cfg.host || DEFAULTS.host);
+  cfg.siteName = String(cfg.siteName || DEFAULTS.siteName).slice(0, 60);
+  cfg.ownerName = String(cfg.ownerName || DEFAULTS.ownerName).slice(0, 60);
+  cfg.publicUrl = String(cfg.publicUrl || '');
+  cfg.ringCommand = String(cfg.ringCommand || '');
+  cfg.turnUrl = String(cfg.turnUrl || '');
+  cfg.turnUsername = String(cfg.turnUsername || '');
+  cfg.turnPassword = String(cfg.turnPassword || '');
+
+  if (!isValidKey(cfg.hostKey)) {
+    cfg.hostKey = crypto.randomBytes(24).toString('hex');
+  }
+
+  saveConfig(cfg);
+  return cfg;
+}
+
+function saveConfig(cfg) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  try {
+    fs.chmodSync(CONFIG_PATH, 0o600);
+  } catch {
+    /* best effort */
+  }
+}
+
+const cfg = loadConfig();
+
+if (argv.includes('--rotate-key')) {
+  cfg.hostKey = crypto.randomBytes(24).toString('hex');
+  saveConfig(cfg);
+  console.log('New host key generated. Restart Callbox and the host window to use it:');
+  console.log(`  http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
+  process.exit(0);
+}
+
+if (argv.includes('--print-host-url')) {
+  console.log(`http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
+  process.exit(0);
+}
+
+function keyMatches(candidate) {
+  if (!isValidKey(candidate)) return false;
+  const a = Buffer.from(candidate);
+  const b = Buffer.from(cfg.hostKey);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function buildIceServers() {
+  const servers = [];
+  const stunEnv = process.env.CALLBOX_STUN;
+  if (stunEnv !== 'none' && stunEnv !== 'off') {
+    if (stunEnv) {
+      for (const url of stunEnv.split(',').map((s) => s.trim()).filter(Boolean)) {
+        servers.push({ urls: url });
+      }
+    } else {
+      servers.push({ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] });
+    }
+  }
+  if (process.env.TURN_URL || cfg.turnUrl) {
+    servers.push({
+      urls: process.env.TURN_URL || cfg.turnUrl,
+      username: process.env.TURN_USERNAME || cfg.turnUsername || '',
+      credential: process.env.TURN_PASSWORD || cfg.turnPassword || ''
+    });
+  }
+  return servers;
+}
+
+const ICE_SERVERS = buildIceServers();
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json'
+};
+
+function securityHeaders(res) {
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+      "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; " +
+      "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+}
+
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Cache-Control': 'no-store'
+  });
+  res.end(payload);
+}
+
+async function handleRequest(req, res) {
+  securityHeaders(res);
+
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad request');
+    return;
+  }
+
+  if (url.pathname === '/healthz') {
+    sendJson(res, 200, {
+      ok: true,
+      hostOnline: isHostOnline(),
+      hostConnected: Boolean(host),
+      acceptingCalls: cfg.acceptingCalls,
+      busy: Boolean(room),
+      queue: queue.length,
+      ringing: Boolean(pending),
+      uptimeSec: Math.round(process.uptime())
+    });
+    return;
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Method not allowed');
+    return;
+  }
+
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad request');
+    return;
+  }
+
+  let baseDir = SITE_DIR;
+  let relative = pathname;
+  let needsHostKey = false;
+
+  if (
+    pathname === CALLBOX_BASE ||
+    pathname === `${CALLBOX_BASE}/` ||
+    new RegExp(`^${CALLBOX_BASE}/p/[^/]+/?$`).test(pathname) ||
+    /^\/p\/[^/]+\/?$/.test(pathname)
+  ) {
+    baseDir = PUBLIC_DIR;
+    relative = '/index.html';
+  } else if (pathname === '/host' || pathname === `${CALLBOX_BASE}/host`) {
+    baseDir = PUBLIC_DIR;
+    relative = '/host.html';
+    needsHostKey = true;
+  } else if (pathname.startsWith(`${CALLBOX_BASE}/`)) {
+    baseDir = PUBLIC_DIR;
+    relative = pathname.slice(CALLBOX_BASE.length);
+    if (relative === '/host.html' || relative === '/host') needsHostKey = true;
+  } else if (pathname === '/') {
+    if (fs.existsSync(path.join(SITE_DIR, 'index.html'))) {
+      baseDir = SITE_DIR;
+      relative = '/index.html';
+    } else {
+      res.writeHead(302, { Location: '/callbox/', 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
+  } else {
+    baseDir = SITE_DIR;
+    relative = pathname;
+  }
+
+  if (needsHostKey && !keyMatches(url.searchParams.get('key'))) {
+    res.writeHead(403, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    res.end('Host key required. Open the host console link printed by the installer.');
+    return;
+  }
+
+  const full = path.normalize(path.join(baseDir, relative));
+  if (full !== baseDir && !full.startsWith(baseDir + path.sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+  if (full === path.join(PUBLIC_DIR, 'host.html') && !needsHostKey) {
+    // Catch alternate paths that normalize to host.html.
+    if (!keyMatches(url.searchParams.get('key'))) {
+      res.writeHead(403, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Host key required. Open the host console link printed by the installer.');
+      return;
+    }
+  }
+
+  let stat;
+  try {
+    stat = await fsp.stat(full);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+  if (!stat.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+
+  const ext = path.extname(full).toLowerCase();
+  const type = MIME[ext];
+  if (!type) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': type,
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-store'
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(full);
+  stream.on('error', () => res.destroy());
+  stream.pipe(res);
+}
+
+const server = http.createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    console.error('Callbox: request error:', err.message);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    res.end('Internal error');
+  });
+});
+
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: MAX_MESSAGE_BYTES,
+  perMessageDeflate: false
+});
+
+server.on('upgrade', (req, socket, head) => {
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    socket.destroy();
+    return;
+  }
+  if (url.pathname !== '/ws') {
+    socket.destroy();
+    return;
+  }
+
+  // Same-origin check. Funnel preserves Host; X-Forwarded-Host is a fallback.
+  const origin = req.headers.origin;
+  if (origin) {
+    let originHost;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      socket.destroy();
+      return;
+    }
+    const allowedHosts = new Set(
+      [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean)
+    );
+    if (cfg.publicUrl) {
+      try {
+        allowedHosts.add(new URL(cfg.publicUrl).host);
+      } catch {
+        /* ignore malformed publicUrl */
+      }
+    }
+    if (!allowedHosts.has(originHost)) {
+      socket.destroy();
+      return;
+    }
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit('connection', ws, req);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* State                                                              */
+/* ------------------------------------------------------------------ */
+
+let host = null;
+/** @type {{id:string, visitor:any, startedAt:number, timer:any}|null} */
+let pending = null;
+/** @type {{id:string, host:any, visitor:any, startedAt:number}|null} */
+let room = null;
+/** @type {any[]} */
+const queue = [];
+const requestTimes = new Map();
+
+const nowMs = () => Date.now();
+const later = (fn, ms) => {
+  const timer = setTimeout(fn, ms);
+  if (timer.unref) timer.unref();
+  return timer;
+};
+
+function log(...args) {
+  console.log(new Date().toISOString(), ...args);
+}
+
+function send(ws, message) {
+  if (ws && ws.readyState === WS_OPEN) {
+    try {
+      ws.send(JSON.stringify(message));
+    } catch {
+      /* socket went away */
+    }
+  }
+}
+
+function sendError(ws, code, message) {
+  send(ws, { type: 'error', code, message });
+}
+
+function cleanName(value) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+}
+
+function sanitizeTrustedCallers(value) {
+  if (!Array.isArray(value)) return [];
+  const seenIds = new Set();
+  const seenTokens = new Set();
+  const result = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const name = cleanName(raw.name);
+    const token =
+      typeof raw.token === 'string' && /^[A-Za-z0-9_-]{16,96}$/.test(raw.token)
+        ? raw.token
+        : '';
+    let id =
+      typeof raw.id === 'string' && /^[A-Za-z0-9_-]{6,32}$/.test(raw.id) ? raw.id : '';
+    if (!id) id = crypto.randomBytes(6).toString('hex');
+    if (!name || !token) continue;
+    if (seenIds.has(id) || seenTokens.has(token)) continue;
+    seenIds.add(id);
+    seenTokens.add(token);
+    result.push({
+      id,
+      name,
+      mode: raw.mode === 'audio' ? 'audio' : 'video',
+      token
+    });
+    if (result.length >= 50) break;
+  }
+  return result;
+}
+
+function findTrustedByToken(token) {
+  if (typeof token !== 'string' || !token) return null;
+  for (const entry of cfg.trustedCallers) {
+    const candidate = Buffer.from(token);
+    const expected = Buffer.from(entry.token);
+    if (
+      candidate.length === expected.length &&
+      crypto.timingSafeEqual(candidate, expected)
+    ) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function trustedCallersForHost() {
+  return cfg.trustedCallers.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    mode: entry.mode,
+    token: entry.token,
+    url: cfg.publicUrl
+      ? `${cfg.publicUrl.replace(/\/+$/, '')}${CALLBOX_BASE}/p/${entry.token}`
+      : `${CALLBOX_BASE}/p/${entry.token}`
+  }));
+}
+
+function isHostOnline() {
+  return Boolean(host && host.readyState === WS_OPEN && cfg.acceptingCalls);
+}
+
+function publicConfig() {
+  return {
+    siteName: cfg.siteName,
+    ownerName: cfg.ownerName,
+    requestTimeoutSec: cfg.requestTimeoutSec,
+    maxQueue: cfg.maxQueue
+  };
+}
+
+function snapshotFor(ws) {
+  const queuePosition = queue.indexOf(ws);
+  return {
+    type: 'snapshot',
+    hostOnline: isHostOnline(),
+    busy: Boolean(room),
+    pending: Boolean(pending),
+    queue: queue.length,
+    ringing: Boolean(pending && pending.visitor === ws),
+    position: queuePosition >= 0 ? queuePosition + 1 : 0,
+    inCall: Boolean(room && room.visitor === ws),
+    maxQueue: cfg.maxQueue
+  };
+}
+
+function sendSnapshot() {
+  for (const client of wss.clients) {
+    if (client.readyState !== WS_OPEN) continue;
+    if (client.role === 'visitor') {
+      send(client, snapshotFor(client));
+    } else if (client.role === 'host') {
+      send(client, {
+        type: 'host-state',
+        online: true,
+        available: cfg.acceptingCalls,
+        busy: Boolean(room),
+        queue: queue.length,
+        ringing: Boolean(pending)
+      });
+    }
+  }
+}
+
+function runRingCommand(callerName) {
+  if (!cfg.ringCommand) return;
+  try {
+    const child = spawn('/bin/sh', ['-c', cfg.ringCommand], {
+      env: {
+        ...process.env,
+        CALLER_NAME: callerName,
+        CALLBOX_SITE_NAME: cfg.siteName
+      },
+      stdio: 'ignore',
+      detached: true
+    });
+    child.unref();
+  } catch (err) {
+    log('ring command failed:', err.message);
+  }
+}
+
+function rateOk(ws, ip) {
+  const now = nowMs();
+  if (ws.lastRequestAt && now - ws.lastRequestAt < 1500) return false;
+
+  // Behind Funnel without X-Forwarded-For every visitor appears to come from
+  // loopback. Do not lump them into one bucket; the per-connection gap and the
+  // queue limit still apply.
+  const sharedAddress =
+    !ip || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  if (!sharedAddress) {
+    const recent = (requestTimes.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 6) return false;
+    recent.push(now);
+    requestTimes.set(ip, recent);
+  }
+
+  ws.lastRequestAt = now;
+  return true;
+}
+
+setInterval(() => {
+  const cutoff = nowMs() - 10 * 60 * 1000;
+  for (const [ip, times] of requestTimes) {
+    const keep = times.filter((t) => t > cutoff);
+    if (keep.length) requestTimes.set(ip, keep);
+    else requestTimes.delete(ip);
+  }
+}, 5 * 60 * 1000).unref();
+
+/* ------------------------------------------------------------------ */
+/* Call flow                                                          */
+/* ------------------------------------------------------------------ */
+
+function maybeRing() {
+  if (!isHostOnline() || room || pending) return;
+
+  while (queue.length && queue[0].readyState !== WS_OPEN) queue.shift();
+  if (!queue.length) return;
+
+  const visitor = queue.shift();
+  const request = {
+    id: crypto.randomBytes(6).toString('hex'),
+    visitor,
+    startedAt: nowMs(),
+    timer: null
+  };
+  pending = request;
+
+  send(host, {
+    type: 'incoming',
+    id: request.id,
+    name: visitor.name,
+    queue: queue.length
+  });
+  send(visitor, { type: 'ringing' });
+  request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
+  runRingCommand(visitor.name);
+  sendSnapshot();
+  log(`ringing: ${visitor.name} (${queue.length} more waiting)`);
+}
+
+function clearPending(reason, notifyHost = true) {
+  if (!pending) return;
+  const request = pending;
+  pending = null;
+  clearTimeout(request.timer);
+  if (notifyHost && host) {
+    send(host, { type: 'incoming-cancelled', id: request.id, reason });
+  }
+  return request;
+}
+
+function requeuePending() {
+  if (!pending) return;
+  const request = pending;
+  pending = null;
+  clearTimeout(request.timer);
+  if (request.visitor && request.visitor.readyState === WS_OPEN) {
+    queue.unshift(request.visitor);
+    send(request.visitor, { type: 'queued', position: 1 });
+  }
+  if (host) {
+    send(host, { type: 'incoming-cancelled', id: request.id, reason: 'priority' });
+  }
+  log(`request bumped for priority caller: ${request.visitor ? request.visitor.name : 'unknown'}`);
+}
+
+function expirePending(request) {
+  if (pending !== request) return;
+  clearPending('expired');
+  send(request.visitor, { type: 'timeout' });
+  sendSnapshot();
+  maybeRing();
+}
+
+function startRoom(hostSocket) {
+  if (!pending) return;
+  const request = pending;
+  const visitor = request.visitor;
+  const id = request.id;
+  clearTimeout(request.timer);
+  pending = null;
+
+  if (!visitor || visitor.readyState !== WS_OPEN) {
+    sendError(hostSocket, 'caller-left', 'The caller disconnected.');
+    sendSnapshot();
+    maybeRing();
+    return;
+  }
+
+  if (room) {
+    endRoom('preempted', 'priority', { notifyHost: false, scheduleNext: false });
+  }
+
+  room = {
+    id,
+    host: hostSocket,
+    visitor,
+    startedAt: nowMs(),
+    priority: Boolean(request.priority),
+    autoAnswer: Boolean(request.autoAnswer),
+    mediaMode: request.mediaMode === 'audio' ? 'audio' : 'video'
+  };
+
+  const callMeta = {
+    callId: id,
+    iceServers: ICE_SERVERS,
+    priority: room.priority,
+    autoAnswer: room.autoAnswer,
+    mediaMode: room.mediaMode
+  };
+  send(visitor, {
+    type: 'call-start',
+    role: 'visitor',
+    peerName: cfg.ownerName,
+    ...callMeta
+  });
+  send(hostSocket, {
+    type: 'call-start',
+    role: 'host',
+    peerName: visitor.name,
+    ...callMeta
+  });
+
+  sendSnapshot();
+  log(
+    `${room.priority ? 'priority call' : 'call'} started: ${visitor.name} <-> host` +
+      (room.priority ? ` (${room.mediaMode}${room.autoAnswer ? ', auto-answered' : ''})` : '')
+  );
+}
+
+function endRoom(reason, by, { notifyHost = true, scheduleNext = true } = {}) {
+  if (!room) return;
+  const { host: hostSocket, visitor } = room;
+  room = null;
+
+  if (notifyHost) send(hostSocket, { type: 'ended', reason, by });
+  send(visitor, { type: 'ended', reason, by });
+  sendSnapshot();
+  if (scheduleNext) later(maybeRing, 1500);
+  log(`call ended: ${reason}${by ? ` by ${by}` : ''}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* WebSocket protocol                                                 */
+/* ------------------------------------------------------------------ */
+
+function handleHello(ws, message) {
+  if (message.role === 'host') {
+    if (!keyMatches(message.key)) {
+      send(ws, { type: 'error', code: 'bad-key', message: 'Invalid host key.' });
+      later(() => ws.close(4003, 'bad key'), 30);
+      return;
+    }
+
+    if (host && host !== ws) {
+      const old = host;
+      host = ws;
+      ws.role = 'host';
+      send(old, { type: 'replaced' });
+      old.close(4000, 'replaced');
+    } else {
+      host = ws;
+      ws.role = 'host';
+    }
+
+    send(ws, {
+      type: 'host-ready',
+      config: publicConfig(),
+      publicUrl: cfg.publicUrl,
+      available: cfg.acceptingCalls,
+      trustedCallers: trustedCallersForHost(),
+      queue: queue.length,
+      busy: Boolean(room)
+    });
+    sendSnapshot();
+    if (pending) {
+      send(ws, {
+        type: 'incoming',
+        id: pending.id,
+        name: pending.visitor.name,
+        queue: queue.length
+      });
+    }
+    maybeRing();
+    log('host console connected');
+    return;
+  }
+
+  if (message.role === 'visitor') {
+    ws.role = 'visitor';
+    ws.name = cleanName(message.name) || 'Guest';
+    ws.inviteToken = typeof message.inviteToken === 'string' ? message.inviteToken : '';
+    const trusted = findTrustedByToken(ws.inviteToken);
+    const welcome = {
+      type: 'welcome',
+      config: publicConfig(),
+      snapshot: snapshotFor(ws)
+    };
+    if (trusted) welcome.trustedName = trusted.name;
+    send(ws, welcome);
+    sendSnapshot();
+    return;
+  }
+
+  ws.close(4002, 'bad role');
+}
+
+function handleVisitorMessage(ws, message) {
+  switch (message.type) {
+    case 'request': {
+      if (room && room.visitor === ws) return;
+      if (pending && pending.visitor === ws) return;
+      if (queue.includes(ws)) return;
+
+      const name = cleanName(message.name);
+      if (!name) {
+        sendError(ws, 'name-required', 'Please enter your name.');
+        return;
+      }
+
+      if (!isHostOnline()) {
+        sendError(ws, 'host-offline', 'The host is offline right now.');
+        return;
+      }
+
+      const inviteToken =
+        (typeof message.inviteToken === 'string' && message.inviteToken) ||
+        ws.inviteToken ||
+        '';
+      const trusted = findTrustedByToken(inviteToken);
+
+      if (trusted) {
+        if (!rateOk(ws, ws.clientIp || 'unknown')) {
+          sendError(ws, 'rate-limited', 'Too many requests. Wait a moment and try again.');
+          return;
+        }
+        if (room && pending) {
+          sendError(ws, 'busy', 'The host is already handling another priority call.');
+          return;
+        }
+        if (!room && pending && pending.priority) {
+          sendError(ws, 'busy', 'The host is already handling another priority call.');
+          return;
+        }
+
+        ws.name = trusted.name;
+        const id = crypto.randomBytes(6).toString('hex');
+
+        if (room) {
+          // Busy: ask the host first. Accepting will kick the current caller.
+          const request = {
+            id,
+            visitor: ws,
+            startedAt: nowMs(),
+            timer: null,
+            priority: true,
+            autoAnswer: false,
+            mediaMode: trusted.mode,
+            trustedName: trusted.name
+          };
+          pending = request;
+          send(host, {
+            type: 'incoming',
+            id,
+            name: ws.name,
+            queue: queue.length,
+            priority: true,
+            autoAnswer: false,
+            busy: true,
+            mediaMode: trusted.mode
+          });
+          send(ws, { type: 'ringing', priority: true });
+          request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
+          runRingCommand(ws.name);
+          sendSnapshot();
+          log(`priority call waiting for busy host: ${ws.name}`);
+          return;
+        }
+
+        // Free: bump any normal pending caller back into the queue and
+        // auto-answer the trusted call immediately.
+        if (pending) requeuePending();
+        const request = {
+          id,
+          visitor: ws,
+          startedAt: nowMs(),
+          timer: null,
+          priority: true,
+          autoAnswer: true,
+          mediaMode: trusted.mode,
+          trustedName: trusted.name
+        };
+        pending = request;
+        runRingCommand(ws.name);
+        startRoom(host);
+        return;
+      }
+
+      const hostIdleNow = !room && !pending && queue.length === 0;
+      if (!hostIdleNow && queue.length >= cfg.maxQueue) {
+        sendError(ws, 'queue-full', 'The waiting list is full. Try again in a few minutes.');
+        return;
+      }
+      if (!rateOk(ws, ws.clientIp || 'unknown')) {
+        sendError(ws, 'rate-limited', 'Too many requests. Wait a moment and try again.');
+        return;
+      }
+
+      ws.name = name;
+      queue.push(ws);
+      send(ws, { type: 'queued', position: queue.length });
+      sendSnapshot();
+      log(`request: ${ws.name} (queue ${queue.length})`);
+      maybeRing();
+      return;
+    }
+
+    case 'cancel': {
+      const index = queue.indexOf(ws);
+      if (index >= 0) queue.splice(index, 1);
+      if (pending && pending.visitor === ws) {
+        clearPending('cancelled');
+        maybeRing();
+      }
+      send(ws, { type: 'cancelled' });
+      sendSnapshot();
+      log(`request cancelled: ${ws.name}`);
+      return;
+    }
+
+    case 'hangup': {
+      if (room && (room.host === ws || room.visitor === ws)) {
+        endRoom('hangup', room.host === ws ? 'host' : 'visitor');
+      }
+      return;
+    }
+
+    case 'signal': {
+      if (!room || room.visitor !== ws || !message.data || typeof message.data !== 'object') return;
+      send(room.host, { type: 'signal', data: message.data });
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
+function handleHostMessage(ws, message) {
+  switch (message.type) {
+    case 'trusted-list': {
+      send(ws, { type: 'trusted-list', trustedCallers: trustedCallersForHost() });
+      return;
+    }
+
+    case 'trusted-add': {
+      const name = cleanName(message.name);
+      if (!name) {
+        sendError(ws, 'trusted-name', 'Enter a name for the trusted caller.');
+        return;
+      }
+      if (cfg.trustedCallers.length >= 50) {
+        sendError(ws, 'trusted-full', 'Too many trusted callers.');
+        return;
+      }
+      const entry = {
+        id: crypto.randomBytes(6).toString('hex'),
+        name,
+        mode: message.mode === 'audio' ? 'audio' : 'video',
+        token: crypto.randomBytes(18).toString('base64url')
+      };
+      cfg.trustedCallers.push(entry);
+      saveConfig(cfg);
+      send(ws, { type: 'trusted-list', trustedCallers: trustedCallersForHost() });
+      log(`trusted caller added: ${entry.name} (${entry.mode})`);
+      return;
+    }
+
+    case 'trusted-update': {
+      const entry = cfg.trustedCallers.find((item) => item.id === message.id);
+      if (!entry) return;
+      entry.mode = message.mode === 'audio' ? 'audio' : 'video';
+      saveConfig(cfg);
+      send(ws, { type: 'trusted-list', trustedCallers: trustedCallersForHost() });
+      log(`trusted caller updated: ${entry.name} (${entry.mode})`);
+      return;
+    }
+
+    case 'trusted-remove': {
+      const before = cfg.trustedCallers.length;
+      cfg.trustedCallers = cfg.trustedCallers.filter((item) => item.id !== message.id);
+      if (cfg.trustedCallers.length === before) return;
+      saveConfig(cfg);
+      send(ws, { type: 'trusted-list', trustedCallers: trustedCallersForHost() });
+      log('trusted caller removed');
+      return;
+    }
+
+    case 'set-available': {
+      const available = Boolean(message.available);
+      const changed = cfg.acceptingCalls !== available;
+      cfg.acceptingCalls = available;
+      if (changed) {
+        saveConfig(cfg);
+        log(available ? 'host is online' : 'host went offline');
+      }
+
+      if (!available) {
+        if (pending) {
+          const request = clearPending('went-offline');
+          if (request) send(request.visitor, { type: 'host-offline' });
+        }
+        for (const visitor of queue.splice(0)) {
+          send(visitor, { type: 'host-offline' });
+        }
+      }
+
+      // Always acknowledge with the authoritative state, even when the value
+      // did not change, so a stale client can resync and recover its toggle.
+      sendSnapshot();
+      if (available) maybeRing();
+      return;
+    }
+
+    case 'sync-state': {
+      send(ws, {
+        type: 'host-state',
+        online: true,
+        available: cfg.acceptingCalls,
+        busy: Boolean(room),
+        queue: queue.length,
+        ringing: Boolean(pending)
+      });
+      return;
+    }
+
+    case 'accept': {
+      if (!pending || message.id !== pending.id) {
+        sendError(ws, 'no-request', 'That call request is no longer waiting.');
+        return;
+      }
+      startRoom(ws);
+      return;
+    }
+
+    case 'decline': {
+      if (!pending || message.id !== pending.id) return;
+      const request = clearPending('declined', false);
+      if (request) send(request.visitor, { type: 'declined' });
+      send(ws, { type: 'incoming-cancelled', id: message.id, reason: 'declined' });
+      sendSnapshot();
+      later(maybeRing, 2000);
+      log(`request declined: ${request ? request.visitor.name : 'unknown'}`);
+      return;
+    }
+
+    case 'hangup': {
+      if (room && room.host === ws) endRoom('hangup', 'host');
+      return;
+    }
+
+    case 'signal': {
+      if (!room || room.host !== ws || !message.data || typeof message.data !== 'object') return;
+      send(room.visitor, { type: 'signal', data: message.data });
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
+function handleClose(ws) {
+  if (ws.role === 'host' && host === ws) {
+    host = null;
+    if (room && room.host === ws) endRoom('host-disconnected');
+    if (pending) {
+      const request = clearPending('host-disconnected', false);
+      if (request) send(request.visitor, { type: 'host-offline' });
+    }
+    for (const visitor of queue.splice(0)) {
+      send(visitor, { type: 'host-offline' });
+    }
+    sendSnapshot();
+    log('host console disconnected');
+    return;
+  }
+
+  if (ws.role === 'visitor') {
+    const index = queue.indexOf(ws);
+    if (index >= 0) queue.splice(index, 1);
+
+    if (pending && pending.visitor === ws) {
+      clearPending('caller-left');
+      maybeRing();
+    }
+    if (room && room.visitor === ws) endRoom('visitor-disconnected');
+    sendSnapshot();
+  }
+}
+
+wss.on('connection', (ws, req) => {
+  if (wss.clients.size > 100) {
+    ws.close(1013, 'busy');
+    return;
+  }
+
+  ws.isAlive = true;
+  ws.role = null;
+  ws.name = 'Guest';
+  ws.lastRequestAt = 0;
+  ws.clientIp =
+    String(req.headers['x-forwarded-for'] || '')
+      .split(',')[0]
+      .trim() ||
+    req.socket.remoteAddress ||
+    'unknown';
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  ws.on('message', (buffer) => {
+    if (buffer.length > MAX_MESSAGE_BYTES) {
+      ws.close(1009, 'message too large');
+      return;
+    }
+
+    let message;
+    try {
+      message = JSON.parse(buffer.toString('utf8'));
+    } catch {
+      sendError(ws, 'bad-message', 'Malformed message.');
+      return;
+    }
+    if (!message || typeof message.type !== 'string') return;
+
+    if (!ws.role) {
+      if (message.type === 'hello') handleHello(ws, message);
+      else ws.close(4002, 'hello required');
+      return;
+    }
+
+    if (ws.role === 'visitor') handleVisitorMessage(ws, message);
+    else if (ws.role === 'host') handleHostMessage(ws, message);
+  });
+
+  ws.on('close', () => handleClose(ws));
+  ws.on('error', () => {
+    /* handled by close */
+  });
+});
+
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch {
+      /* ignore */
+    }
+  }
+}, 30000);
+heartbeat.unref();
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Callbox: port ${cfg.port} is already in use.`);
+  } else {
+    console.error('Callbox: server error:', err.message);
+  }
+  process.exit(1);
+});
+
+server.listen(cfg.port, cfg.host, () => {
+  console.log(`Callbox listening on http://${cfg.host}:${cfg.port}`);
+  if (process.stdout.isTTY) {
+    console.log(`Host console: http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
+  }
+  if (cfg.publicUrl) console.log(`Public page: ${cfg.publicUrl}`);
+  console.log(`Config: ${CONFIG_PATH}`);
+});
+
+function shutdown() {
+  log('shutting down');
+  clearInterval(heartbeat);
+  for (const ws of wss.clients) {
+    try {
+      ws.close(1001, 'server shutting down');
+    } catch {
+      /* ignore */
+    }
+  }
+  wss.close();
+  server.close(() => process.exit(0));
+  later(() => process.exit(0), 3000);
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

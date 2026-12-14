@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#060e16" />
+    <title>Callbox</title>
+    <link rel="icon" href="/callbox/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/callbox/app.css?v=18" />
+  </head>
+  <body class="visitor-body">
+    <main class="shell">
+      <header class="brand callbox-brand">
+        <a class="brand-home" href="/" aria-label="Swab home">
+          <img class="brand-mark" src="/callbox/logo-mark.webp" alt="" width="220" height="184" />
+        </a>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <span class="brand-word">Swab</span>
+            <h1 id="siteName" class="tag">Callbox</h1>
+          </div>
+          <p class="brand-line">A direct line to <span id="ownerName">the host</span></p>
+        </div>
+        <div class="brand-status" aria-live="polite">
+          <span id="hostDot" class="dot"></span>
+          <span id="hostStatus">Connecting…</span>
+        </div>
+      </header>
+
+      <section id="lobbyView" class="card lobby" aria-labelledby="lobbyTitle">
+        <div class="intro">
+          <p class="eyebrow">Callbox · direct line</p>
+          <h2 id="lobbyTitle">Request a video call</h2>
+          <p id="lobbyText">
+            Ask <span id="ownerNameInline">the host</span> for a quick video chat. They will see your
+            request and choose whether to answer.
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="nameInput">Your name</label>
+          <input
+            id="nameInput"
+            type="text"
+            maxlength="40"
+            autocomplete="name"
+            placeholder="Your name"
+            enterkeyhint="go"
+            required
+            aria-required="true"
+          />
+        </div>
+
+        <button id="requestBtn" class="btn btn-primary btn-xl" type="button" disabled>
+          Connecting…
+        </button>
+        <p id="lobbyHint" class="hint" aria-live="polite">
+          Your camera and microphone stay off until you request a call.
+        </p>
+
+        <div id="permissionHelp" class="permission-help" role="alert" hidden>
+          <h3>Camera and microphone are blocked</h3>
+          <p>
+            Your browser denied access for this site. Allow camera and microphone, then try again.
+          </p>
+          <ul>
+            <li>
+              <strong>iPhone / Safari:</strong> tap the <code>aA</code> or lock icon in the address
+              bar → Website Settings → allow Camera and Microphone; reload the page. If no allow
+              option appears, check Settings → Safari → Camera and Microphone.
+            </li>
+            <li>
+              <strong>Android / Chrome:</strong> tap the lock or tune icon → Permissions → allow
+              Camera and Microphone; reload the page.
+            </li>
+            <li>
+              <strong>Android still blocked?</strong> In Chrome, open
+              <code>chrome://settings/content/camera</code> and
+              <code>chrome://settings/content/microphone</code>, find this site, and reset or
+              allow it. Also check Settings → Apps → Chrome → Permissions, and turn on the Pixel
+              Quick Settings Camera access and Microphone access tiles.
+            </li>
+            <li>
+              <strong>In-app browser:</strong> if you opened this from Instagram, WhatsApp,
+              Facebook, etc., open the link in Safari or Chrome instead.
+            </li>
+            <li>
+              <strong>No camera option in the site menu?</strong> Enable Camera and Microphone for
+              the browser app in the phone's system settings.
+            </li>
+          </ul>
+          <div class="permission-actions">
+            <button id="retryPermissionBtn" class="btn btn-primary" type="button">
+              Try camera again
+            </button>
+            <button id="continueWithoutBtn" class="btn btn-ghost" type="button">
+              Continue without camera/mic
+            </button>
+          </div>
+        </div>
+
+        <p class="fineprint">
+          Requesting a call lets <span id="ownerNameFine">the host</span> see and hear you. Nothing
+          is recorded by this page.
+        </p>
+        <p class="fineprint">
+          <a href="/">← Back to Swab</a> ·
+          <a href="https://github.com/grundleswab" target="_blank" rel="noreferrer">GitHub ↗</a>
+        </p>
+      </section>
+
+      <section id="waitingView" class="card waiting" aria-labelledby="waitingTitle" hidden>
+        <div class="pulse-avatar" aria-hidden="true"><span id="waitingAvatar">?</span></div>
+        <h2 id="waitingTitle">Waiting for the host</h2>
+        <p id="waitingText" class="muted">Your request is in line. Keep this tab open.</p>
+        <p id="queueLine" class="queue">Waiting for an answer…</p>
+        <button id="cancelBtn" class="btn btn-ghost" type="button">Cancel request</button>
+      </section>
+
+      <div id="previewWrap" class="preview preview-float" hidden>
+        <video id="previewVideo" autoplay muted playsinline></video>
+        <span class="preview-label">You</span>
+      </div>
+
+      <section id="callView" class="call" aria-label="Video call" hidden>
+        <div class="stage">
+          <video id="remoteVideo" class="remote" autoplay playsinline></video>
+          <div id="remoteFallback" class="remote-fallback" hidden>
+            <div id="remoteInitial" class="avatar big">?</div>
+            <p>Camera off</p>
+          </div>
+
+          <div class="call-top">
+            <span id="callPeer" class="call-peer">Call</span>
+            <span id="callTimer" class="call-timer">00:00</span>
+            <span class="audio-status" title="Host audio level">
+              <span class="audio-label">Host audio</span>
+              <span class="audio-meter"><span id="visitorAudioBar"></span></span>
+            </span>
+            <span id="callState" class="call-state">Connecting…</span>
+          </div>
+
+          <video id="selfVideo" class="self" autoplay muted playsinline hidden></video>
+
+          <div class="call-controls">
+            <button id="muteBtn" class="ctrl" type="button" aria-pressed="false" title="Mute microphone" aria-label="Mute microphone">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"></path>
+              </svg>
+            </button>
+            <button id="camBtn" class="ctrl" type="button" aria-pressed="false" title="Turn camera off" aria-label="Turn camera off">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="7" width="12" height="10" rx="2"></rect>
+                <path d="m15 10 5-3v10l-5-3"></path>
+              </svg>
+            </button>
+            <button id="hangupBtn" class="ctrl ctrl-danger" type="button" title="End call" aria-label="End call">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 14c4.5-4 11.5-4 16 0l-2.5 3-3.5-1.5v-2a12 12 0 0 0-4 0v2L6.5 17z"></path>
+              </svg>
+            </button>
+            <button id="fullBtn" class="ctrl" type="button" title="Fullscreen" aria-label="Toggle fullscreen">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>
+              </svg>
+            </button>
+          </div>
+
+          <button id="playTap" class="play-tap" type="button" hidden>Tap to enable sound</button>
+        </div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    </main>
+
+    <script src="/callbox/call.js?v=18"></script>
+    <script src="/callbox/visitor.js?v=18"></script>
+  </body>
+</html>

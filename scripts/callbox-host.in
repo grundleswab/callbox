@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Callbox host console. Opens a dedicated Chromium app window and keeps the
+# display awake. Installed to ~/.local/bin/callbox-host by scripts/install.sh.
+set -euo pipefail
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/callbox/config.json"
+NODE="@NODE@"
+CHROMIUM="@CHROMIUM@"
+PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/callbox/chromium"
+
+if [ ! -f "$CONFIG" ]; then
+  echo "callbox-host: missing config $CONFIG" >&2
+  echo "Run scripts/install.sh first." >&2
+  exit 1
+fi
+
+read -r PORT KEY < <("$NODE" -e '
+  const c = require(process.argv[1]);
+  process.stdout.write(String(c.port || 8080) + " " + String(c.hostKey || "") + "\n");
+' "$CONFIG")
+
+if [ -z "${KEY:-}" ]; then
+  echo "callbox-host: no hostKey in $CONFIG" >&2
+  exit 1
+fi
+
+mkdir -p "$PROFILE"
+
+URL="http://127.0.0.1:${PORT}/host?key=${KEY}"
+
+ARGS=(
+  "--app=${URL}"
+  "--class=Callbox"
+  "--name=Callbox"
+  "--user-data-dir=${PROFILE}"
+  "--start-maximized"
+  "--no-first-run"
+  "--no-default-browser-check"
+  "--noerrdialogs"
+  "--hide-crash-restore-bubble"
+  "--password-store=basic"
+  "--test-type"
+  "--autoplay-policy=no-user-gesture-required"
+  "--use-fake-ui-for-media-stream"
+  "--disable-background-timer-throttling"
+  "--disable-renderer-backgrounding"
+  "--disable-backgrounding-occluded-windows"
+  "--disable-features=MemorySaver,HighEfficiencyMode,TabFreeze,IntensiveWakeUpThrottling,CalculateNativeWinOcclusion"
+)
+
+if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  ARGS+=("--ozone-platform=wayland")
+fi
+
+# On i3/X11, Chromium's Screen Wake Lock API is not reliable. Disable the X
+# screensaver/DPMS while the console is running, then restore the defaults.
+RESTORE_DPMS=0
+if [ "${XDG_SESSION_TYPE:-}" != "wayland" ] && [ -z "${WAYLAND_DISPLAY:-}" ] \
+  && [ -n "${DISPLAY:-}" ] \
+  && [ "${CALLBOX_X11_KEEP_AWAKE:-1}" = "1" ] \
+  && command -v xset >/dev/null 2>&1 \
+  && xset q >/dev/null 2>&1; then
+  if xset s off -dpms 2>/dev/null; then
+    RESTORE_DPMS=1
+  fi
+fi
+
+cleanup() {
+  if [ "$RESTORE_DPMS" = 1 ]; then
+    xset s on +dpms 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+systemd-inhibit \
+  --what=sleep \
+  --why="Callbox is waiting for video calls" \
+  --mode=block \
+  "$CHROMIUM" "${ARGS[@]}"

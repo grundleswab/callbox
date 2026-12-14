@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#060e16" />
+    <title>Callbox — host</title>
+    <link rel="icon" href="/callbox/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/callbox/app.css?v=18" />
+  </head>
+  <body class="host-body">
+    <main class="host-shell">
+      <header class="host-bar">
+        <div class="brand">
+          <img class="brand-mark" src="/callbox/favicon.svg" alt="" width="34" height="34" />
+          <h1 id="siteName">Callbox</h1>
+          <span class="tag">HOST</span>
+        </div>
+        <div class="host-meta">
+          <span id="queueBadge" class="badge" hidden>0 waiting</span>
+          <span class="brand-status">
+            <span id="hostDot" class="dot"></span>
+            <span id="hostStatus">Starting…</span>
+          </span>
+          <span id="clock" class="clock">--:--</span>
+        </div>
+      </header>
+
+      <section id="fatalView" class="card" hidden>
+        <h2>Host console unavailable</h2>
+        <p id="fatalText" class="muted">
+          Open the host console link printed by the installer.
+        </p>
+      </section>
+
+      <section id="idleView" class="host-idle">
+        <div class="idle-orb" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="7" width="12" height="10" rx="2"></rect>
+            <path d="m15 10 5-3v10l-5-3"></path>
+          </svg>
+        </div>
+        <h1 id="idleTitle">Ready for calls</h1>
+        <p id="idleText">
+          Call requests from your public page will ring here. Accept to start the video chat.
+        </p>
+
+        <div class="availability-row">
+          <div class="availability-copy">
+            <strong>Available for calls</strong>
+            <span id="availabilityHint">Visitors can request a call right now.</span>
+          </div>
+          <button
+            id="onlineToggle"
+            class="switch"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Available for calls"
+            title="Toggle whether visitors can request calls"
+          >
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+            <span id="onlineToggleLabel" class="switch-label">Online</span>
+          </button>
+        </div>
+
+        <div id="linkBox" class="link-box" hidden>
+          <span class="link-label">Public page</span>
+          <code id="publicUrl"></code>
+          <button id="copyBtn" class="btn btn-small" type="button">Copy</button>
+        </div>
+
+        <div id="deviceBox" class="device-box">
+          <div class="device-field">
+            <label for="cameraSelect">Camera</label>
+            <select id="cameraSelect">
+              <option value="">System default</option>
+            </select>
+          </div>
+          <div class="device-field">
+            <label for="micSelect">Microphone</label>
+            <select id="micSelect">
+              <option value="">System default</option>
+            </select>
+          </div>
+          <button id="detectDevicesBtn" class="btn btn-ghost btn-small" type="button">Detect devices</button>
+        </div>
+        <p id="deviceHint" class="device-hint">
+          Pick the webcam you want here if the laptop camera is the default.
+        </p>
+
+        <div id="trustedBox" class="trusted-box">
+          <div class="trusted-head">
+            <strong>Trusted callers</strong>
+            <span class="trusted-hint">
+              Personal links auto-answer when you are online and free. If you are on a
+              call, they prompt you to accept and end it first.
+            </span>
+          </div>
+          <div id="trustedList" class="trusted-list"></div>
+          <form id="trustedForm" class="trusted-form">
+            <input
+              id="trustedName"
+              type="text"
+              maxlength="40"
+              autocomplete="off"
+              placeholder="Name (e.g. Mom)"
+              aria-label="Trusted caller name"
+            />
+            <select id="trustedMode" aria-label="Auto-answer mode">
+              <option value="video">Auto-answer: video + audio</option>
+              <option value="audio">Auto-answer: audio only</option>
+            </select>
+            <button id="trustedAddBtn" class="btn btn-ghost btn-small" type="submit">
+              Add caller
+            </button>
+          </form>
+          <p id="trustedError" class="error trusted-error" hidden></p>
+        </div>
+
+        <button id="notifyBtn" class="btn btn-ghost btn-small" type="button" hidden>
+          Enable desktop notifications
+        </button>
+
+        <p class="host-note" id="hostNote">
+          Keep this window open. The camera and microphone start only after you accept a call.
+          Headphones prevent echo.
+        </p>
+      </section>
+
+      <div id="incomingModal" class="modal" hidden>
+        <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="callerName">
+          <div class="ring-avatar" aria-hidden="true">
+            <span id="callerInitial">?</span>
+            <span class="ring r1"></span>
+            <span class="ring r2"></span>
+          </div>
+          <p id="incomingEyebrow" class="eyebrow">Incoming call</p>
+          <h2 id="callerName">Guest</h2>
+          <p id="incomingMeta" class="muted">is asking to talk</p>
+          <div class="modal-actions">
+            <button id="declineBtn" class="btn btn-ghost btn-xl" type="button">Decline</button>
+            <button id="acceptBtn" class="btn btn-primary btn-xl" type="button">Accept</button>
+          </div>
+          <p id="acceptError" class="error" hidden></p>
+        </div>
+      </div>
+
+      <section id="hostCallView" class="call" aria-label="Video call" hidden>
+        <div class="stage">
+          <video id="hostRemoteVideo" class="remote" autoplay playsinline></video>
+          <div id="hostRemoteFallback" class="remote-fallback" hidden>
+            <div id="hostRemoteInitial" class="avatar big">?</div>
+            <p>Camera off</p>
+          </div>
+
+          <div class="call-top">
+            <span id="hostCallPeer" class="call-peer">Call</span>
+            <span id="hostCallTimer" class="call-timer">00:00</span>
+            <span class="audio-status" title="Microphone level">
+              <span id="hostMicLabel" class="audio-label">Mic</span>
+              <span class="audio-meter"><span id="hostMicBar"></span></span>
+            </span>
+            <span id="hostCallState" class="call-state">Connecting…</span>
+          </div>
+
+          <video id="hostSelfVideo" class="self" autoplay muted playsinline hidden></video>
+
+          <div class="call-controls">
+            <button id="hostMuteBtn" class="ctrl" type="button" aria-pressed="false" title="Mute microphone" aria-label="Mute microphone">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"></path>
+              </svg>
+            </button>
+            <button id="hostCamBtn" class="ctrl" type="button" aria-pressed="false" title="Turn camera off" aria-label="Turn camera off">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="7" width="12" height="10" rx="2"></rect>
+                <path d="m15 10 5-3v10l-5-3"></path>
+              </svg>
+            </button>
+            <button id="hostHangupBtn" class="ctrl ctrl-danger" type="button" title="End call" aria-label="End call">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 14c4.5-4 11.5-4 16 0l-2.5 3-3.5-1.5v-2a12 12 0 0 0-4 0v2L6.5 17z"></path>
+              </svg>
+            </button>
+            <button id="hostFullBtn" class="ctrl" type="button" title="Fullscreen" aria-label="Toggle fullscreen">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path>
+              </svg>
+            </button>
+          </div>
+
+          <button id="hostPlayTap" class="play-tap" type="button" hidden>Tap to enable sound</button>
+        </div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <footer class="host-footer">
+        <span>Host console · local only</span>
+        <span id="version">Callbox</span>
+      </footer>
+    </main>
+
+    <script src="/callbox/call.js?v=18"></script>
+    <script src="/callbox/host.js?v=18"></script>
+  </body>
+</html>

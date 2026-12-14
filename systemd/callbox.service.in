@@ -1,0 +1,23 @@
+[Unit]
+Description=Callbox video call host server
+Documentation=file://@APP_DIR@/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@APP_DIR@
+Environment=NODE_ENV=production
+Environment=CALLBOX_CONFIG=@CONFIG@
+ExecStart=@NODE@ @APP_DIR@/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=@CONFIG_DIR@
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=default.target

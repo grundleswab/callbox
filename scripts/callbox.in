@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Small operator helper installed as ~/.local/bin/callbox.
+set -euo pipefail
+
+APP_DIR="@APP_DIR@"
+NODE="@NODE@"
+
+usage() {
+  cat <<'EOF'
+Usage: callbox <command>
+
+Commands:
+  url       Print the local host console URL (includes the host key)
+  public    Print the public Callbox page URL
+  host      Open the host console window
+  status    Show the systemd user service status
+  restart   Restart the server
+  logs      Follow the server journal
+  health    Query the local health endpoint
+  help      Show this help
+EOF
+}
+
+case "${1:-help}" in
+  url)
+    "$NODE" "$APP_DIR/server.js" --print-host-url
+    ;;
+  public | tunnel)
+    "$NODE" -e 'const c=require(process.argv[1]); const u=(c.publicUrl||"").replace(/\/+$/, ""); console.log(u ? u + "/callbox/" : "")' \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/callbox/config.json"
+    ;;
+  host)
+    exec "$HOME/.local/bin/callbox-host"
+    ;;
+  status)
+    systemctl --user status callbox --no-pager
+    ;;
+  restart)
+    systemctl --user restart callbox
+    sleep 1
+    systemctl --user --no-pager --lines=5 status callbox
+    ;;
+  logs)
+    journalctl --user -u callbox -f -n 50
+    ;;
+  health)
+    port="$("$NODE" -e 'const c=require(process.argv[1]); console.log(c.port||8080)' \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/callbox/config.json")"
+    curl -fsS "http://127.0.0.1:${port}/healthz"
+    echo
+    ;;
+  help | -h | --help)
+    usage
+    ;;
+  *)
+    echo "callbox: unknown command '$1'" >&2
+    usage >&2
+    exit 1
+    ;;
+esac

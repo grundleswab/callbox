@@ -1,0 +1,11 @@
+node_modules/
+data/
+*.log
+.DS_Store
+
+# Keep local credentials and generated config out of git.
+.env
+.env.*
+*.pem
+*.key
+.cloudflared/

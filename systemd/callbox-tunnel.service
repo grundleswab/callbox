@@ -1,0 +1,16 @@
+[Unit]
+Description=Callbox Cloudflare Quick Tunnel
+After=network-online.target callbox.service
+Wants=network-online.target callbox.service
+
+[Service]
+Type=simple
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=%h/.local/bin/callbox-tunnel
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

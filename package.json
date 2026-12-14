@@ -1,0 +1,22 @@
+{
+  "name": "callbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Always-on, self-hosted video callbox: a public request page and a host console that rings on your desktop.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "host-url": "node server.js --print-host-url",
+    "test": "node test/e2e.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.1.0"
+  }
+}

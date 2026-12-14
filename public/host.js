@@ -1,0 +1,1074 @@
+/* Callbox — host console logic. */
+'use strict';
+
+(() => {
+  const C = window.Callbox;
+  const $ = C.$;
+
+  const els = {
+    siteName: $('#siteName'),
+    hostDot: $('#hostDot'),
+    hostStatus: $('#hostStatus'),
+    queueBadge: $('#queueBadge'),
+    clock: $('#clock'),
+    fatalView: $('#fatalView'),
+    fatalText: $('#fatalText'),
+    idleView: $('#idleView'),
+    idleTitle: $('#idleTitle'),
+    idleText: $('#idleText'),
+    availabilityHint: $('#availabilityHint'),
+    onlineToggle: $('#onlineToggle'),
+    onlineToggleLabel: $('#onlineToggleLabel'),
+    hostNote: $('#hostNote'),
+    linkBox: $('#linkBox'),
+    publicUrl: $('#publicUrl'),
+    copyBtn: $('#copyBtn'),
+    deviceBox: $('#deviceBox'),
+    cameraSelect: $('#cameraSelect'),
+    micSelect: $('#micSelect'),
+    detectDevicesBtn: $('#detectDevicesBtn'),
+    deviceHint: $('#deviceHint'),
+    trustedList: $('#trustedList'),
+    trustedForm: $('#trustedForm'),
+    trustedName: $('#trustedName'),
+    trustedMode: $('#trustedMode'),
+    trustedAddBtn: $('#trustedAddBtn'),
+    trustedError: $('#trustedError'),
+    notifyBtn: $('#notifyBtn'),
+    incomingModal: $('#incomingModal'),
+    incomingEyebrow: $('#incomingEyebrow'),
+    callerName: $('#callerName'),
+    callerInitial: $('#callerInitial'),
+    incomingMeta: $('#incomingMeta'),
+    acceptBtn: $('#acceptBtn'),
+    declineBtn: $('#declineBtn'),
+    acceptError: $('#acceptError'),
+    hostCallView: $('#hostCallView'),
+    remoteVideo: $('#hostRemoteVideo'),
+    remoteFallback: $('#hostRemoteFallback'),
+    remoteInitial: $('#hostRemoteInitial'),
+    callPeer: $('#hostCallPeer'),
+    callTimer: $('#hostCallTimer'),
+    callState: $('#hostCallState'),
+    micLabel: $('#hostMicLabel'),
+    micBar: $('#hostMicBar'),
+    selfVideo: $('#hostSelfVideo'),
+    muteBtn: $('#hostMuteBtn'),
+    camBtn: $('#hostCamBtn'),
+    hangupBtn: $('#hostHangupBtn'),
+    fullBtn: $('#hostFullBtn'),
+    playTap: $('#hostPlayTap'),
+    toast: $('#toast'),
+    version: $('#version')
+  };
+
+  const state = {
+    rpc: null,
+    peer: null,
+    media: null,
+    config: { siteName: 'Callbox', ownerName: 'the host' },
+    publicUrl: '',
+    pendingId: null,
+    pendingName: '',
+    pendingPriority: false,
+    pendingBusy: false,
+    trustedCallers: [],
+    inCall: false,
+    startedAt: 0,
+    timer: null,
+    finishTimer: null,
+    acceptTimer: null,
+    queue: 0,
+    busy: false,
+    available: true,
+    mediaWarning: false,
+    noReconnect: false,
+    noticeTimer: null,
+    availabilityTimer: null,
+    devices: { cameraId: '', micId: '' },
+    micMeter: null,
+    micLabelText: 'Mic'
+  };
+
+  state.devices = loadDevicePrefs();
+
+  window.__callbox = Object.assign(window.__callbox || {}, {
+    role: 'host',
+    host: state
+  });
+
+  const params = new URLSearchParams(location.search);
+  const urlKey = params.get('key') || '';
+  if (urlKey) {
+    try {
+      sessionStorage.setItem('callbox.hostKey', urlKey);
+    } catch {
+      /* private mode */
+    }
+    params.delete('key');
+    const query = params.toString();
+    history.replaceState(null, '', location.pathname + (query ? `?${query}` : '') + location.hash);
+  }
+  const hostKey = urlKey || sessionStorage.getItem('callbox.hostKey') || '';
+
+  els.onlineToggle.addEventListener('click', toggleOnline);
+  els.trustedForm.addEventListener('submit', addTrustedCaller);
+  els.acceptBtn.addEventListener('click', acceptCall);
+  els.declineBtn.addEventListener('click', declineCall);
+  els.hangupBtn.addEventListener('click', hangUp);
+  els.muteBtn.addEventListener('click', toggleMute);
+  els.camBtn.addEventListener('click', toggleCamera);
+  els.fullBtn.addEventListener('click', toggleFullscreen);
+  els.copyBtn.addEventListener('click', copyPublicUrl);
+  els.notifyBtn.addEventListener('click', enableNotifications);
+  els.detectDevicesBtn.addEventListener('click', detectDevices);
+  els.cameraSelect.addEventListener('change', () => {
+    state.devices.cameraId = els.cameraSelect.value;
+    saveDevicePrefs();
+    C.toast(
+      els.toast,
+      state.inCall ? 'Camera saved for the next call.' : 'Camera selected.'
+    );
+  });
+  els.micSelect.addEventListener('change', () => {
+    state.devices.micId = els.micSelect.value;
+    saveDevicePrefs();
+    C.toast(
+      els.toast,
+      state.inCall ? 'Microphone saved for the next call.' : 'Microphone selected.'
+    );
+  });
+  els.playTap.addEventListener('click', () => C.playRemote(els.remoteVideo, els.playTap));
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !state.rpc) return;
+    if (!state.rpc.connected) state.rpc.reconnect();
+    else state.rpc.send({ type: 'sync-state' });
+  });
+  window.addEventListener('focus', () => {
+    if (!state.rpc) return;
+    if (!state.rpc.connected) state.rpc.reconnect();
+    else state.rpc.send({ type: 'sync-state' });
+  });
+
+  els.clock.textContent = new Date().toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  setInterval(() => {
+    els.clock.textContent = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }, 15000);
+
+  applyConfig();
+  applyAvailability();
+  refreshNotifyButton();
+  refreshDevices(false);
+  C.keepScreenAwake();
+
+  if (!hostKey) {
+    showFatal('No host key. Open the host console link printed by the installer.');
+  } else {
+    connect();
+  }
+
+  function connect() {
+    state.rpc = C.connect({
+      role: 'host',
+      key: hostKey,
+      onOpen() {
+        if (!state.inCall) setStatus(null, 'Connecting…');
+      },
+      onMessage: handleMessage,
+      onClose: handleClose
+    });
+  }
+
+  function handleMessage(message) {
+    switch (message.type) {
+      case 'host-ready':
+        clearTimeout(state.availabilityTimer);
+        state.availabilityTimer = null;
+        state.config = { ...state.config, ...(message.config || {}) };
+        state.publicUrl = message.publicUrl || '';
+        state.queue = message.queue || 0;
+        state.busy = Boolean(message.busy);
+        state.available = message.available !== false;
+        state.trustedCallers = Array.isArray(message.trustedCallers)
+          ? message.trustedCallers
+          : [];
+        renderTrustedCallers();
+        applyConfig();
+        applyAvailability();
+        C.show(els.fatalView, false);
+        if (!state.inCall) C.show(els.idleView, true);
+        if (!state.inCall && !state.pendingId) updateHostStatus();
+        setQueueBadge(state.queue);
+        showPublicLink();
+        refreshNotifyButton();
+        refreshDevices(false);
+        document.title = `${state.config.siteName} — host`;
+        break;
+
+      case 'host-state':
+        clearTimeout(state.availabilityTimer);
+        state.availabilityTimer = null;
+        state.queue = message.queue || 0;
+        state.busy = Boolean(message.busy);
+        state.available = message.available !== false;
+        setQueueBadge(state.queue);
+        applyAvailability();
+        if (!state.inCall && !state.pendingId) updateHostStatus();
+        break;
+
+      case 'trusted-list':
+        state.trustedCallers = Array.isArray(message.trustedCallers)
+          ? message.trustedCallers
+          : [];
+        renderTrustedCallers();
+        break;
+
+      case 'incoming':
+        showIncoming(message);
+        break;
+
+      case 'incoming-cancelled':
+        if (state.pendingId === message.id) {
+          const missed = message.reason === 'caller-left' || message.reason === 'expired';
+          const caller = state.pendingName;
+          hideIncoming();
+          if (message.reason !== 'went-offline') {
+            C.toast(els.toast, cancelReasonText(message.reason), { duration: 4000 });
+          }
+          if (missed) {
+            C.notify('Missed call', `${caller || 'Someone'} tried to call.`);
+          }
+        }
+        break;
+
+      case 'call-start':
+        startCall(message);
+        break;
+
+      case 'signal':
+        if (state.peer) state.peer.handleSignal(message.data);
+        break;
+
+      case 'ended':
+        if (state.inCall) finishCall(reasonText(message.reason));
+        break;
+
+      case 'replaced':
+        state.noReconnect = true;
+        if (state.rpc) state.rpc.close();
+        showFatal('This host console was opened in another window. Close this one and use the other.');
+        break;
+
+      case 'error':
+        handleError(message);
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  function applyConfig() {
+    els.siteName.textContent = state.config.siteName;
+    document.title = `${state.config.siteName} — host`;
+  }
+
+  function setStatus(kind, text) {
+    C.setDot(els.hostDot, kind);
+    els.hostStatus.textContent = text;
+  }
+
+  function updateHostStatus() {
+    if (state.inCall) {
+      setStatus('busy', 'On a call');
+    } else if (state.pendingId) {
+      setStatus('busy', 'Incoming call');
+    } else if (!state.available) {
+      setStatus('offline', 'Offline — not accepting calls');
+    } else if (state.busy) {
+      setStatus('busy', 'On a call');
+    } else {
+      setStatus('online', 'Waiting for calls');
+    }
+  }
+
+  function applyAvailability() {
+    const online = state.available;
+    els.onlineToggle.setAttribute('aria-checked', String(online));
+    els.onlineToggleLabel.textContent = online ? 'Online' : 'Offline';
+    els.onlineToggle.disabled =
+      !state.rpc || !state.rpc.connected || state.inCall || Boolean(state.pendingId);
+    els.availabilityHint.textContent = online
+      ? 'Visitors can request a call right now.'
+      : 'Visitors see that you are offline and cannot request a call.';
+    els.idleView.classList.toggle('is-offline', !online);
+    if (!state.inCall) {
+      els.idleTitle.textContent = online ? 'Ready for calls' : "You're offline";
+      els.idleText.textContent = online
+        ? 'Call requests from your public page will ring here. Accept to start the video chat.'
+        : 'Flip the switch to come back online and accept calls.';
+    }
+  }
+
+  function toggleOnline() {
+    if (!state.rpc || !state.rpc.connected || state.inCall) return;
+    const next = !state.available;
+    state.rpc.send({ type: 'set-available', available: next });
+    els.onlineToggle.disabled = true;
+    clearTimeout(state.availabilityTimer);
+    state.availabilityTimer = setTimeout(() => {
+      state.availabilityTimer = null;
+      if (state.rpc && state.rpc.connected) state.rpc.send({ type: 'sync-state' });
+      applyAvailability();
+    }, 2500);
+  }
+
+  function setQueueBadge(count) {
+    if (count > 0) {
+      els.queueBadge.textContent = `${count} waiting`;
+      els.queueBadge.hidden = false;
+    } else {
+      els.queueBadge.hidden = true;
+    }
+  }
+
+  function visitorUrl() {
+    if (!state.publicUrl) return '';
+    return `${state.publicUrl.replace(/\/+$/, '')}/callbox/`;
+  }
+
+  function showPublicLink() {
+    if (!state.publicUrl) {
+      C.show(els.linkBox, false);
+      els.hostNote.textContent =
+        'No public URL configured yet. Run the installer (or set publicUrl in the config) to expose this page. Headphones prevent echo.';
+      return;
+    }
+    els.publicUrl.textContent = visitorUrl();
+    C.show(els.linkBox, true);
+    els.hostNote.textContent =
+      'Keep this window open. The camera and microphone start only after you accept a call. Headphones prevent echo.';
+  }
+
+  function loadDevicePrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('callbox.devices') || '{}');
+      return {
+        cameraId: typeof saved.cameraId === 'string' ? saved.cameraId : '',
+        micId: typeof saved.micId === 'string' ? saved.micId : ''
+      };
+    } catch {
+      return { cameraId: '', micId: '' };
+    }
+  }
+
+  function saveDevicePrefs() {
+    try {
+      localStorage.setItem('callbox.devices', JSON.stringify(state.devices));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function populateDeviceSelect(select, devices, kind, selectedId) {
+    const options = devices.filter((device) => device.kind === kind);
+    const nodes = [];
+    const fallback = document.createElement('option');
+    fallback.value = '';
+    fallback.textContent = 'System default';
+    nodes.push(fallback);
+
+    options.forEach((device, index) => {
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+      option.textContent =
+        device.label ||
+        `${kind === 'videoinput' ? 'Camera' : 'Microphone'} ${index + 1}`;
+      nodes.push(option);
+    });
+
+    if (selectedId && !options.some((device) => device.deviceId === selectedId)) {
+      const saved = document.createElement('option');
+      saved.value = selectedId;
+      saved.textContent =
+        kind === 'videoinput'
+          ? 'Saved camera (not connected)'
+          : 'Saved microphone (not connected)';
+      nodes.push(saved);
+    }
+
+    select.replaceChildren(...nodes);
+    select.value = selectedId || '';
+  }
+
+  async function refreshDevices({ requestAccess = false } = {}) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      els.deviceHint.textContent =
+        'This browser cannot list camera or microphone devices.';
+      return;
+    }
+
+    let probe = null;
+    if (requestAccess) {
+      try {
+        probe = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch {
+        /* permission denied or device busy; still try to enumerate */
+      }
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      populateDeviceSelect(els.cameraSelect, devices, 'videoinput', state.devices.cameraId);
+      populateDeviceSelect(els.micSelect, devices, 'audioinput', state.devices.micId);
+      const hasLabels = devices.some((device) => device.label);
+      els.deviceHint.textContent = hasLabels
+        ? 'Pick the camera and microphone you want. Changes apply to the next call.'
+        : 'Click "Detect devices" once to allow access and reveal device names.';
+    } catch {
+      els.deviceHint.textContent = 'Could not list devices. Check camera permissions.';
+    } finally {
+      C.stopStream(probe);
+    }
+  }
+
+  async function detectDevices() {
+    els.detectDevicesBtn.disabled = true;
+    try {
+      await refreshDevices({ requestAccess: true });
+    } finally {
+      els.detectDevicesBtn.disabled = false;
+    }
+  }
+
+  function renderTrustedCallers() {
+    els.trustedList.replaceChildren();
+    if (!state.trustedCallers.length) {
+      const empty = document.createElement('p');
+      empty.className = 'trusted-empty';
+      empty.textContent = 'No trusted callers yet. Add one to create a personal auto-answer link.';
+      els.trustedList.append(empty);
+      return;
+    }
+
+    for (const caller of state.trustedCallers) {
+      const item = document.createElement('div');
+      item.className = 'trusted-item';
+
+      const info = document.createElement('div');
+      info.className = 'trusted-info';
+      const name = document.createElement('strong');
+      name.textContent = caller.name;
+      const link = document.createElement('code');
+      link.className = 'trusted-url';
+      link.textContent = caller.url || `/callbox/p/${caller.token}`;
+      link.title = link.textContent;
+      info.append(name, link);
+
+      const actions = document.createElement('div');
+      actions.className = 'trusted-actions';
+
+      const mode = document.createElement('select');
+      mode.className = 'trusted-mode';
+      mode.setAttribute('aria-label', `Auto-answer mode for ${caller.name}`);
+      const video = document.createElement('option');
+      video.value = 'video';
+      video.textContent = 'Video + audio';
+      const audio = document.createElement('option');
+      audio.value = 'audio';
+      audio.textContent = 'Audio only';
+      mode.append(video, audio);
+      mode.value = caller.mode === 'audio' ? 'audio' : 'video';
+      mode.addEventListener('change', () => {
+        state.rpc.send({ type: 'trusted-update', id: caller.id, mode: mode.value });
+      });
+
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn btn-ghost btn-small';
+      copy.textContent = 'Copy link';
+      copy.addEventListener('click', () => copyTrustedLink(caller, copy));
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'btn btn-ghost btn-small';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        state.rpc.send({ type: 'trusted-remove', id: caller.id });
+        C.toast(els.toast, `${caller.name} removed from trusted callers.`);
+      });
+
+      actions.append(mode, copy, remove);
+      item.append(info, actions);
+      els.trustedList.append(item);
+    }
+  }
+
+  async function copyTrustedLink(caller, button) {
+    const path = caller.url || `/callbox/p/${caller.token}`;
+    const text = /^https?:\/\//i.test(path) ? path : `${location.origin}${path}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Copied';
+      setTimeout(() => {
+        button.textContent = 'Copy link';
+      }, 1500);
+    } catch {
+      C.toast(els.toast, 'Could not copy the link. Select it manually.', { error: true });
+    }
+  }
+
+  function addTrustedCaller(event) {
+    event.preventDefault();
+    const name = els.trustedName.value.trim();
+    if (!name) {
+      els.trustedError.textContent = 'Enter a name for the trusted caller.';
+      els.trustedError.hidden = false;
+      els.trustedName.focus();
+      return;
+    }
+    els.trustedError.hidden = true;
+    if (!state.rpc || !state.rpc.connected) {
+      els.trustedError.textContent = 'Not connected to the server yet.';
+      els.trustedError.hidden = false;
+      return;
+    }
+    state.rpc.send({ type: 'trusted-add', name, mode: els.trustedMode.value });
+    els.trustedName.value = '';
+  }
+
+  function showIncoming(message) {
+    if (state.inCall && !message.priority) return;
+    const priority = Boolean(message.priority);
+    const busy = Boolean(message.busy || state.inCall);
+    state.pendingId = message.id;
+    state.pendingName = message.name || 'Guest';
+    state.pendingPriority = priority;
+    state.pendingBusy = busy;
+
+    els.callerName.textContent = state.pendingName;
+    els.callerInitial.textContent = C.initial(state.pendingName);
+    els.incomingEyebrow.textContent = priority ? 'Priority caller' : 'Incoming call';
+    els.incomingMeta.textContent = priority
+      ? busy
+        ? 'is a trusted caller. Accepting will end the current call.'
+        : 'is a trusted caller.'
+      : 'is asking to talk';
+    els.acceptError.hidden = true;
+    restoreAcceptButtons();
+    C.show(els.incomingModal, true);
+    applyAvailability();
+    setStatus('busy', priority ? 'Priority caller' : 'Incoming call');
+    setQueueBadge(message.queue || 0);
+
+    C.playRing();
+    C.notify(
+      priority ? `Priority caller: ${state.pendingName}` : `${state.pendingName} is calling`,
+      busy && priority
+        ? 'Accept to end the current call and answer.'
+        : 'Open Callbox to answer.'
+    );
+    document.title = `${priority ? 'Priority call' : 'Incoming call'} — ${state.config.siteName}`;
+    try {
+      window.focus();
+    } catch {
+      /* ignore */
+    }
+    setTimeout(() => {
+      if (state.pendingId) els.acceptBtn.focus();
+    }, 60);
+  }
+
+  function hideIncoming() {
+    state.pendingId = null;
+    state.pendingPriority = false;
+    state.pendingBusy = false;
+    clearTimeout(state.acceptTimer);
+    state.acceptTimer = null;
+    C.stopRing();
+    C.closeNotification();
+    C.show(els.incomingModal, false);
+    els.acceptError.hidden = true;
+    restoreAcceptButtons();
+    document.title = `${state.config.siteName} — host`;
+    applyAvailability();
+    if (!state.inCall) updateHostStatus();
+  }
+
+  function restoreAcceptButtons() {
+    const busyPriority = state.pendingPriority && state.inCall;
+    els.acceptBtn.disabled = false;
+    els.declineBtn.disabled = false;
+    els.acceptBtn.textContent = busyPriority ? 'Accept & end call' : 'Accept';
+    els.declineBtn.textContent = busyPriority ? 'Keep current call' : 'Decline';
+  }
+
+  function acceptCall() {
+    if (!state.pendingId) return;
+    const id = state.pendingId;
+    els.acceptBtn.disabled = true;
+    els.declineBtn.disabled = true;
+    els.acceptBtn.textContent = 'Accepting…';
+    els.acceptError.hidden = true;
+    state.rpc.send({ type: 'accept', id });
+
+    clearTimeout(state.acceptTimer);
+    state.acceptTimer = setTimeout(() => {
+      if (state.pendingId !== id) return;
+      restoreAcceptButtons();
+      els.acceptError.textContent = 'The caller did not respond. Try again.';
+      els.acceptError.hidden = false;
+    }, 8000);
+  }
+
+  function declineCall() {
+    if (!state.pendingId) return;
+    const keepCurrent = state.pendingPriority && state.inCall;
+    state.rpc.send({ type: 'decline', id: state.pendingId });
+    hideIncoming();
+    C.toast(
+      els.toast,
+      keepCurrent ? 'Priority call declined. Current call continues.' : 'Call declined.',
+      { duration: 3000 }
+    );
+  }
+
+  function startCall(message) {
+    clearTimeout(state.acceptTimer);
+    state.acceptTimer = null;
+    const replacingCall = state.inCall;
+    hideIncoming();
+    if (replacingCall) cleanupCall();
+
+    const priority = Boolean(message.priority);
+    const autoAnswer = Boolean(message.autoAnswer);
+    const audioOnly = message.mediaMode === 'audio';
+
+    state.inCall = true;
+    state.startedAt = 0;
+    state.mediaWarning = false;
+    applyAvailability();
+
+    C.show(els.idleView, false);
+    C.show(els.hostCallView, true);
+    C.keepScreenAwake();
+
+    const peerName = message.peerName || 'Guest';
+    els.callPeer.textContent = priority ? `${peerName} · Priority` : peerName;
+    els.remoteInitial.textContent = C.initial(peerName);
+    els.callTimer.textContent = '00:00';
+    els.callState.hidden = false;
+    els.callState.textContent = audioOnly ? 'Audio only' : 'Connecting…';
+    els.playTap.hidden = true;
+    C.show(els.remoteFallback, false);
+    document.title = `${priority ? 'Priority call' : 'On a call'} — ${state.config.siteName}`;
+    setStatus('busy', priority ? 'Priority call' : 'On a call');
+
+    if (autoAnswer) {
+      C.toast(
+        els.toast,
+        `Auto-answered ${priority ? 'priority caller' : 'trusted caller'} ${peerName} (${audioOnly ? 'audio only' : 'video + audio'}).`,
+        { duration: 6500 }
+      );
+    }
+
+    cleanupPeer();
+
+    const peer = new C.CallPeer({
+      polite: true,
+      iceServers: Array.isArray(message.iceServers) ? message.iceServers : [],
+      send(data) {
+        state.rpc.send({ type: 'signal', data });
+      },
+      onRemoteStream: attachRemote,
+      onState: onPeerState,
+      onError(error) {
+        console.warn('Callbox peer error:', error);
+      }
+    });
+    state.peer = peer;
+    if (state.micMeter) {
+      state.micMeter.stop();
+      state.micMeter = null;
+    }
+    state.micLabelText = 'Mic';
+    els.micLabel.textContent = 'Mic';
+    els.micLabel.title = 'Microphone level';
+    els.micBar.style.width = '0';
+
+    try {
+      if (localStorage.getItem('callbox.echoTipShown') !== '1') {
+        localStorage.setItem('callbox.echoTipShown', '1');
+        C.toast(els.toast, 'Tip: use headphones on this machine to prevent echo.', {
+          duration: 7000
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+
+    C.getMedia({
+      preferVideo: !audioOnly,
+      cameraId: state.devices.cameraId,
+      micId: state.devices.micId,
+      processedAudio: false
+    }).then((media) => {
+      if (state.peer !== peer) {
+        C.stopStream(media.stream);
+        return;
+      }
+      state.media = media;
+
+      if (media.stream) {
+        peer.addStream(media.stream);
+        els.selfVideo.srcObject = media.stream;
+        C.show(els.selfVideo, media.hasVideo);
+        els.selfVideo.play().catch(() => {});
+      }
+
+      if (media.hasAudio) {
+        const audioTrack = media.stream.getAudioTracks()[0];
+        const settings = audioTrack.getSettings ? audioTrack.getSettings() : {};
+        const sourceLabel = audioTrack.label || 'Mic';
+        const pwAec = /echo.?cancel|callbox_aec/i.test(sourceLabel);
+        const shortLabel = sourceLabel
+          .replace(/^Webcam\s+/i, '')
+          .replace(/\s+Mono$/i, '');
+        const aec = pwAec
+          ? ' · PW AEC'
+          : settings.echoCancellation === false
+            ? ' · no AEC'
+            : settings.echoCancellation
+              ? ' · AEC'
+              : '';
+        state.micLabelText = pwAec ? 'PW AEC' : `${shortLabel}${aec}`;
+        els.micLabel.textContent = state.micLabelText;
+        els.micLabel.title = sourceLabel;
+        state.micMeter = C.attachAudioMeter(media.stream, els.micBar);
+      } else {
+        state.micLabelText = 'No mic';
+        els.micLabel.textContent = 'No mic';
+        els.micLabel.title = 'No microphone';
+      }
+
+      if (!media.stream) {
+        state.mediaWarning = true;
+        els.callState.hidden = false;
+        els.callState.textContent = 'Camera & mic unavailable';
+        C.toast(els.toast, C.mediaErrorText(media.error), { error: true, duration: 7000 });
+      } else if (!media.hasVideo) {
+        if (!audioOnly) {
+          state.mediaWarning = true;
+          els.callState.hidden = false;
+          els.callState.textContent = 'Audio only';
+          C.toast(els.toast, 'No camera found — the caller will only hear you.', {
+            duration: 6000
+          });
+        }
+      } else if (!media.hasAudio) {
+        state.mediaWarning = true;
+        els.callState.hidden = false;
+        els.callState.textContent = 'No microphone';
+        C.toast(els.toast, 'No microphone found — the caller will not hear you.', {
+          duration: 6000
+        });
+      }
+
+      updateMediaButtons();
+    });
+  }
+
+  function attachRemote(stream) {
+    if (els.remoteVideo.srcObject !== stream) {
+      els.remoteVideo.srcObject = stream;
+    }
+    C.playRemote(els.remoteVideo, els.playTap);
+
+    const videoTrack = stream.getVideoTracks()[0];
+    if (videoTrack) {
+      C.show(els.remoteFallback, false);
+      videoTrack.onmute = () => C.show(els.remoteFallback, true);
+      videoTrack.onunmute = () => C.show(els.remoteFallback, false);
+    } else {
+      C.show(els.remoteFallback, true);
+      els.remoteInitial.textContent = C.initial(els.callPeer.textContent);
+    }
+  }
+
+  function onPeerState(connectionState) {
+    if (!state.inCall) return;
+    switch (connectionState) {
+      case 'connected':
+        els.callState.textContent = 'Connected';
+        if (!state.startedAt) {
+          state.startedAt = Date.now();
+          startTimer();
+        }
+        if (state.peer) state.peer.capVideoBitrate(900000);
+        if (!state.peer || !state.peer.remoteStream) {
+          C.show(els.remoteFallback, true);
+          els.remoteInitial.textContent = C.initial(els.callPeer.textContent);
+        }
+        if (!state.mediaWarning) {
+          setTimeout(() => {
+            if (state.inCall && !state.mediaWarning) els.callState.hidden = true;
+          }, 1800);
+        }
+        break;
+      case 'disconnected':
+        els.callState.hidden = false;
+        els.callState.textContent = 'Reconnecting…';
+        break;
+      case 'failed':
+        els.callState.hidden = false;
+        els.callState.textContent = 'Connection lost';
+        C.toast(els.toast, 'The video connection dropped.', { error: true });
+        clearTimeout(state.finishTimer);
+        state.finishTimer = setTimeout(() => {
+          if (!state.inCall) return;
+          state.rpc.send({ type: 'hangup' });
+          finishCall('Call ended');
+        }, 8000);
+        break;
+      default:
+        break;
+    }
+  }
+
+  function startTimer() {
+    clearInterval(state.timer);
+    const tick = () => {
+      const seconds = (Date.now() - state.startedAt) / 1000;
+      els.callTimer.textContent = C.formatDuration(seconds);
+    };
+    tick();
+    state.timer = setInterval(tick, 1000);
+  }
+
+  function updateMediaButtons() {
+    const stream = state.media && state.media.stream;
+    const hasAudio = Boolean(stream && stream.getAudioTracks().length);
+    const hasVideo = Boolean(stream && stream.getVideoTracks().length);
+    els.muteBtn.disabled = !hasAudio;
+    els.camBtn.disabled = !hasVideo;
+  }
+
+  function toggleMute() {
+    const track = state.media && state.media.stream && state.media.stream.getAudioTracks()[0];
+    if (!track) return;
+    track.enabled = !track.enabled;
+    const muted = !track.enabled;
+    els.muteBtn.classList.toggle('is-off', muted);
+    els.muteBtn.setAttribute('aria-pressed', String(muted));
+    els.muteBtn.title = muted ? 'Unmute microphone' : 'Mute microphone';
+    els.muteBtn.setAttribute('aria-label', muted ? 'Unmute microphone' : 'Mute microphone');
+    els.micLabel.textContent = muted
+      ? `${state.micLabelText} (muted)`
+      : state.micLabelText;
+  }
+
+  async function toggleCamera() {
+    const track = state.media && state.media.stream && state.media.stream.getVideoTracks()[0];
+    if (!track || !state.peer) return;
+    const enable = !track.enabled;
+    await state.peer.setCameraEnabled(enable);
+    els.camBtn.classList.toggle('is-off', !enable);
+    els.camBtn.setAttribute('aria-pressed', String(!enable));
+    els.camBtn.title = enable ? 'Turn camera off' : 'Turn camera on';
+    els.camBtn.setAttribute('aria-label', enable ? 'Turn camera off' : 'Turn camera on');
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }
+
+  function hangUp() {
+    if (!state.inCall) return;
+    state.rpc.send({ type: 'hangup' });
+    finishCall('Call ended');
+  }
+
+  function finishCall(message) {
+    const wasInCall = state.inCall;
+    cleanupCall();
+    if (wasInCall) {
+      C.toast(els.toast, message || 'Call ended.');
+      applyAvailability();
+      updateHostStatus();
+    }
+  }
+
+  function cleanupCall() {
+    clearInterval(state.timer);
+    state.timer = null;
+    clearTimeout(state.finishTimer);
+    state.finishTimer = null;
+    state.startedAt = 0;
+    state.inCall = false;
+    state.mediaWarning = false;
+
+    cleanupPeer();
+    cleanupMedia();
+
+    if (state.micMeter) {
+      state.micMeter.stop();
+      state.micMeter = null;
+    }
+    els.micBar.style.width = '0';
+    els.micLabel.textContent = 'Mic';
+    els.micLabel.title = 'Microphone level';
+    state.micLabelText = 'Mic';
+
+    els.remoteVideo.srcObject = null;
+    els.selfVideo.srcObject = null;
+    C.show(els.selfVideo, false);
+    C.show(els.remoteFallback, false);
+    els.playTap.hidden = true;
+    els.callState.hidden = false;
+    els.callState.textContent = 'Connecting…';
+    els.callTimer.textContent = '00:00';
+    els.muteBtn.classList.remove('is-off');
+    els.camBtn.classList.remove('is-off');
+    els.muteBtn.setAttribute('aria-pressed', 'false');
+    els.camBtn.setAttribute('aria-pressed', 'false');
+    els.muteBtn.disabled = false;
+    els.camBtn.disabled = false;
+
+    C.show(els.hostCallView, false);
+    C.show(els.idleView, true);
+    document.title = `${state.config.siteName} — host`;
+  }
+
+  function cleanupPeer() {
+    if (state.peer) {
+      state.peer.close();
+      state.peer = null;
+    }
+  }
+
+  function cleanupMedia() {
+    if (state.media && state.media.stream) C.stopStream(state.media.stream);
+    state.media = null;
+    els.selfVideo.srcObject = null;
+    C.show(els.selfVideo, false);
+  }
+
+  function handleError(message) {
+    if (message.code === 'bad-key') {
+      state.noReconnect = true;
+      if (state.rpc) state.rpc.close();
+      showFatal('The host key was rejected. The key may have been rotated; restart the host window.');
+      return;
+    }
+
+    if (message.code === 'no-request' || message.code === 'caller-left') {
+      if (state.pendingId) hideIncoming();
+    }
+
+    C.toast(els.toast, message.message || 'Something went wrong.', { error: true });
+  }
+
+  function handleClose() {
+    if (state.noReconnect) return;
+    clearTimeout(state.availabilityTimer);
+    state.availabilityTimer = null;
+    setStatus(null, 'Reconnecting…');
+    els.onlineToggle.disabled = true;
+    if (state.inCall) {
+      cleanupCall();
+      C.toast(els.toast, 'Connection lost. Reconnecting…', { error: true });
+    }
+    if (state.pendingId) {
+      hideIncoming();
+      C.toast(els.toast, 'The call request was lost. Reconnecting…', { error: true });
+    }
+  }
+
+  function showFatal(text) {
+    C.stopRing();
+    C.closeNotification();
+    C.show(els.incomingModal, false);
+    if (state.inCall) cleanupCall();
+    C.show(els.idleView, false);
+    C.show(els.fatalView, true);
+    els.fatalText.textContent = text;
+    els.onlineToggle.disabled = true;
+    setStatus('offline', 'Error');
+    document.title = 'Callbox — error';
+  }
+
+  async function enableNotifications() {
+    const granted = await C.enableNotifications();
+    refreshNotifyButton();
+    C.toast(
+      els.toast,
+      granted ? 'Desktop notifications enabled.' : 'Notification permission was not granted. The ringtone still works.',
+      { error: !granted }
+    );
+  }
+
+  function refreshNotifyButton() {
+    if (!('Notification' in window)) {
+      els.notifyBtn.hidden = true;
+      return;
+    }
+    els.notifyBtn.hidden = Notification.permission !== 'default';
+  }
+
+  async function copyPublicUrl() {
+    if (!state.publicUrl) return;
+    const url = visitorUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      els.copyBtn.textContent = 'Copied';
+      setTimeout(() => {
+        els.copyBtn.textContent = 'Copy';
+      }, 1500);
+    } catch {
+      C.toast(els.toast, 'Could not copy. Select the link manually.', { error: true });
+    }
+  }
+
+  function cancelReasonText(reason) {
+    switch (reason) {
+      case 'caller-left':
+        return 'The caller hung up.';
+      case 'expired':
+        return 'The call request timed out.';
+      case 'declined':
+        return 'Call declined.';
+      case 'went-offline':
+        return 'You are offline. New requests are paused.';
+      case 'priority':
+        return 'A priority caller is calling.';
+      default:
+        return 'Call request cancelled.';
+    }
+  }
+
+  function reasonText(reason) {
+    switch (reason) {
+      case 'visitor-disconnected':
+        return 'The caller disconnected.';
+      case 'host-disconnected':
+        return 'You disconnected.';
+      case 'hangup':
+        return 'Call ended.';
+      default:
+        return 'Call ended.';
+    }
+  }
+
+  els.version.textContent = `Callbox ${window.__callbox.version || ''}`.trim();
+})();
