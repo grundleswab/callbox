@@ -215,6 +215,10 @@ The host key is removed from the visible URL immediately and kept in
 
 ### Visitor page
 
+The visitor page includes a `[LIGHT]`/`[DARK]` theme toggle (system preference
+by default) using self-hosted JetBrains Mono: a Game Boy/BBS green light theme
+and an amber-on-black terminal dark theme.
+
 The visitor page requires a non-empty name, then requests camera/mic when the
 visitor clicks **Request**. The server also rejects requests with a blank name.
 If permission is denied or no devices exist, the call still proceeds audio-only
