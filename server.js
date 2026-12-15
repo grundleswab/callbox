@@ -265,6 +265,28 @@ function sendJson(res, status, body) {
 const PORTFOLIO_HOSTS = new Set(['swab.party', 'www.swab.party']);
 const HEALTH_CORS_ORIGINS = new Set(['https://swab.party', 'https://www.swab.party']);
 
+async function sendBranded404(req, res) {
+  const file = path.join(PUBLIC_DIR, '404.html');
+  try {
+    const stat = await fsp.stat(file);
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': stat.size,
+      'Cache-Control': 'no-store'
+    });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  }
+}
+
 async function handleRequest(req, res, { consoleServer = false } = {}) {
   securityHeaders(res);
 
@@ -390,11 +412,13 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
   try {
     stat = await fsp.stat(full);
   } catch {
+    if (!consoleServer) return sendBranded404(req, res);
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;
   }
   if (!stat.isFile()) {
+    if (!consoleServer) return sendBranded404(req, res);
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;
@@ -403,6 +427,7 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
   const ext = path.extname(full).toLowerCase();
   const type = MIME[ext];
   if (!type) {
+    if (!consoleServer) return sendBranded404(req, res);
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;

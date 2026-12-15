@@ -789,6 +789,21 @@ async function main() {
     });
     assert.equal(invalidInvite, 'invite-invalid', 'inactive token is rejected at request time');
 
+    // Malformed Callbox links (missing /p/) also return the branded 404 page.
+    for (const malformedPath of ['/not-a-valid-callbox-link', '/p/']) {
+      const malformedProbe = await visitorContext.newPage();
+      const malformedResponse = await malformedProbe.goto(`${BASE}${malformedPath}`, {
+        waitUntil: 'domcontentloaded'
+      });
+      assert.equal(malformedResponse.status(), 404, `${malformedPath} returns 404`);
+      assert.match(
+        await malformedProbe.$eval('body', (el) => el.innerText),
+        /isn't active/i,
+        `${malformedPath} shows the branded 404 page`
+      );
+      await malformedProbe.close();
+    }
+
     // Legacy /callbox paths redirect to the root paths.
     const legacyRedirects = await new Promise((resolve, reject) => {
       const results = [];
