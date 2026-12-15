@@ -16,6 +16,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const WebSocket = require('ws');
 const puppeteer = require('puppeteer-core');
 
 const APP_DIR = path.join(__dirname, '..');
@@ -702,6 +703,50 @@ async function main() {
       () => document.querySelector('#publicUrl')?.textContent.trim() === 'https://omarchy.tail1234.ts.net/',
       { timeout: 5000 }
     );
+
+    // Portfolio origins can subscribe to live host-state snapshots over WS.
+    const observer = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, {
+      origin: 'https://swab.party'
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('observer welcome timeout')), 5000);
+      observer.on('open', () => {
+        observer.send(JSON.stringify({ type: 'hello', role: 'visitor', name: 'Status probe' }));
+      });
+      observer.on('message', (data) => {
+        const message = JSON.parse(data.toString());
+        if (message.type === 'welcome') {
+          clearTimeout(timer);
+          assert.equal(typeof message.snapshot.hostOnline, 'boolean');
+          resolve();
+        }
+      });
+      observer.on('error', reject);
+    });
+    const waitForHostState = (expected) =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error(`hostOnline=${expected} snapshot timeout`)),
+          5000
+        );
+        const handler = (data) => {
+          const message = JSON.parse(data.toString());
+          if (message.type === 'snapshot' && message.hostOnline === expected) {
+            clearTimeout(timer);
+            observer.off('message', handler);
+            resolve();
+          }
+        };
+        observer.on('message', handler);
+      });
+
+    const offlineSnapshot = waitForHostState(false);
+    await hostPage.click('#onlineToggle');
+    await offlineSnapshot;
+    const onlineSnapshot = waitForHostState(true);
+    await hostPage.click('#onlineToggle');
+    await onlineSnapshot;
+    observer.close();
 
     // Legacy /callbox paths redirect to the root paths.
     const legacyRedirects = await new Promise((resolve, reject) => {

@@ -262,6 +262,7 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+const PORTFOLIO_HOSTS = new Set(['swab.party', 'www.swab.party']);
 const HEALTH_CORS_ORIGINS = new Set(['https://swab.party', 'https://www.swab.party']);
 
 async function handleRequest(req, res, { consoleServer = false } = {}) {
@@ -460,11 +461,14 @@ function attachWebSocket(httpServer, consoleServer) {
       const allowedHosts = new Set(
         [req.headers.host, consoleServer ? '' : req.headers['x-forwarded-host']].filter(Boolean)
       );
-      if (!consoleServer && cfg.publicUrl) {
-        try {
-          allowedHosts.add(new URL(cfg.publicUrl).host);
-        } catch {
-          /* ignore malformed publicUrl */
+      if (!consoleServer) {
+        for (const host of PORTFOLIO_HOSTS) allowedHosts.add(host);
+        if (cfg.publicUrl) {
+          try {
+            allowedHosts.add(new URL(cfg.publicUrl).host);
+          } catch {
+            /* ignore malformed publicUrl */
+          }
         }
       }
       if (!allowedHosts.has(originHost)) {
