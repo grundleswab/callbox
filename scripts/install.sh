@@ -260,7 +260,7 @@ EOF
 # >>> callbox >>>
 # Callbox incoming-call console (installed by scripts/install.sh)
 exec --no-startup-id $BIN_DIR/callbox-host
-for_window [class="Callbox"] floating enable, sticky enable, resize set 90 ppt 85 ppt, move position center
+for_window [class="Callbox"] floating enable, resize set 90 ppt 85 ppt, move position center
 # <<< callbox <<<
 EOF
     say "Added the host console to $I3_CONFIG (i3)"

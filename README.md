@@ -272,14 +272,14 @@ The installer detects `~/.config/i3/config` and appends:
 
 ```text
 exec --no-startup-id ~/.local/bin/callbox-host
-for_window [class="Callbox"] floating enable, sticky enable, resize set 90 ppt 85 ppt, move position center
+for_window [class="Callbox"] floating enable, resize set 90 ppt 85 ppt, move position center
 ```
 
 It validates the config with `i3 -C` when i3 is installed, reloads i3, and then
 opens the console. If you installed over SSH without a display, reload i3
 manually (`i3-msg reload` or `$mod+Shift+r`). The host window is a floating,
-centered window at 90% × 85%. Remove the `for_window` line if you prefer it
-tiled, or change the size.
+centered window at 90% × 85% that stays on one workspace (not sticky). Remove
+the `for_window` line if you prefer it tiled, or change the size.
 
 The installer also sets `ringCommand` so an incoming call focuses the console
 and switches to its i3 workspace:
