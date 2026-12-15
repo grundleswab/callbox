@@ -1627,6 +1627,11 @@ body.visitor-body .dot.offline {
   box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
+body.visitor-body .brand-status:has(.dot.offline) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 body.visitor-body .card {
   width: min(700px, 100%);
   margin: clamp(30px, 6vh, 64px) auto 0;
