@@ -1375,6 +1375,8 @@ body.visitor-body {
   --danger: #ff6b72;
   --danger-soft: rgba(255, 107, 114, 0.14);
   --danger-ink: #1a0506;
+  --online: #46d68b;
+  --online-soft: rgba(70, 214, 139, 0.18);
   --cool: #f0b35a;
   --logo: #f0b35a;
   --field-bg: #0b0b0b;
@@ -1410,6 +1412,8 @@ html[data-theme="light"] body.visitor-body {
   --danger: #8f1d21;
   --danger-soft: rgba(143, 29, 33, 0.14);
   --danger-ink: #9bbc0f;
+  --online: #0b6b24;
+  --online-soft: rgba(11, 107, 36, 0.2);
   --cool: #26331d;
   --logo: #141c10;
   --field-bg: #93b116;
@@ -1439,6 +1443,8 @@ html[data-theme="light"] body.visitor-body {
     --danger: #8f1d21;
     --danger-soft: rgba(143, 29, 33, 0.14);
     --danger-ink: #9bbc0f;
+    --online: #0b6b24;
+    --online-soft: rgba(11, 107, 36, 0.2);
     --cool: #26331d;
     --logo: #141c10;
     --field-bg: #93b116;
@@ -1602,8 +1608,13 @@ body.visitor-body .theme-toggle:focus-visible {
 }
 
 body.visitor-body .dot.online {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  background: var(--online);
+  box-shadow: 0 0 0 3px var(--online-soft);
+}
+
+body.visitor-body .brand-status:has(.dot.online) {
+  border-color: var(--online);
+  color: var(--online);
 }
 
 body.visitor-body .dot.busy {
