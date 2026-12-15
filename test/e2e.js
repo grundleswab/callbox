@@ -166,7 +166,7 @@ async function main() {
       if (response.status() >= 400) console.log('[visitor http]', response.status(), response.url());
     });
 
-    await visitorPage.goto(`${BASE}/callbox/`, { waitUntil: 'networkidle0' });
+    await visitorPage.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
     await visitorPage.waitForFunction(
       () => document.querySelector('#requestBtn') && !document.querySelector('#requestBtn').disabled,
       { timeout: 10000 }
@@ -273,7 +273,7 @@ async function main() {
     const observerContext = await browser.createBrowserContext();
     const observerPage = await observerContext.newPage();
     await observerPage.setViewport({ width: 390, height: 844 });
-    await observerPage.goto(`${BASE}/callbox/`, { waitUntil: 'networkidle0' });
+    await observerPage.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
     await observerPage.waitForFunction(
       () => document.querySelector('#hostStatus')?.textContent.includes('On a call'),
       { timeout: 10000 }
@@ -444,9 +444,10 @@ async function main() {
     assert.ok(mom && dad, 'trusted callers were created');
     assert.equal(mom.mode, 'audio', 'Mom is audio-only');
     assert.equal(dad.mode, 'video', 'Dad is video + audio');
-    assert.ok(
-      mom.url.includes(`/callbox/p/${mom.token}`),
-      'trusted link contains the personal callbox path'
+    assert.equal(
+      mom.url,
+      `https://omarchy.tail1234.ts.net/p/${mom.token}`,
+      'trusted link points to the Callbox root /p path'
     );
     console.log('trusted callers added');
 
@@ -454,7 +455,7 @@ async function main() {
     const momContext = await browser.createBrowserContext();
     const momPage = await momContext.newPage();
     await momPage.setViewport({ width: 390, height: 844 });
-    await momPage.goto(`${BASE}/callbox/p/${mom.token}`, { waitUntil: 'networkidle0' });
+    await momPage.goto(`${BASE}/p/${mom.token}`, { waitUntil: 'networkidle0' });
     await momPage.waitForFunction(
       () =>
         window.__callbox?.visitor?.rpc?.connected === true &&
@@ -507,7 +508,7 @@ async function main() {
     const dadContext = await browser.createBrowserContext();
     const dadPage = await dadContext.newPage();
     await dadPage.setViewport({ width: 390, height: 844 });
-    await dadPage.goto(`${BASE}/callbox/p/${dad.token}`, { waitUntil: 'networkidle0' });
+    await dadPage.goto(`${BASE}/p/${dad.token}`, { waitUntil: 'networkidle0' });
     await dadPage.waitForFunction(
       () =>
         window.__callbox?.visitor?.rpc?.connected === true &&
@@ -675,6 +676,35 @@ async function main() {
       request.on('error', reject);
     });
     assert.equal(healthCors, '*', 'health endpoint allows the portfolio status check');
+
+    // The host console displays the public Callbox root URL.
+    await hostPage.waitForFunction(
+      () => document.querySelector('#publicUrl')?.textContent.trim() === 'https://omarchy.tail1234.ts.net/',
+      { timeout: 5000 }
+    );
+
+    // Legacy /callbox paths redirect to the root paths.
+    const legacyRedirects = await new Promise((resolve, reject) => {
+      const results = [];
+      const check = (path) =>
+        new Promise((res, rej) => {
+          const request = http.get(`${BASE}${path}`, (upstream) => {
+            upstream.resume();
+            res({ status: upstream.statusCode, location: upstream.headers.location });
+          });
+          request.on('error', rej);
+        });
+      Promise.all([check('/callbox/'), check('/callbox/p/example-token?x=1')])
+        .then((items) => resolve(items))
+        .catch(reject);
+    });
+    assert.deepEqual(
+      legacyRedirects.map((item) => item.status),
+      [308, 308],
+      'legacy /callbox paths use permanent redirects'
+    );
+    assert.equal(legacyRedirects[0].location, '/');
+    assert.equal(legacyRedirects[1].location, '/p/example-token?x=1');
 
     console.log('\nE2E PASS');
     console.log(`screenshots: ${TMP_DIR}/host.png, ${TMP_DIR}/visitor.png`);

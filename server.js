@@ -34,8 +34,6 @@ try {
 
 const APP_DIR = __dirname;
 const PUBLIC_DIR = path.join(APP_DIR, 'public');
-const SITE_DIR = path.join(APP_DIR, 'site');
-const CALLBOX_BASE = '/callbox';
 const WS_OPEN = 1;
 const MAX_MESSAGE_BYTES = 128 * 1024;
 
@@ -295,40 +293,33 @@ async function handleRequest(req, res) {
     return;
   }
 
-  let baseDir = SITE_DIR;
-  let relative = pathname;
-  let needsHostKey = false;
-
-  if (
-    pathname === CALLBOX_BASE ||
-    pathname === `${CALLBOX_BASE}/` ||
-    new RegExp(`^${CALLBOX_BASE}/p/[^/]+/?$`).test(pathname) ||
-    /^\/p\/[^/]+\/?$/.test(pathname)
-  ) {
-    baseDir = PUBLIC_DIR;
-    relative = '/index.html';
-  } else if (pathname === '/host' || pathname === `${CALLBOX_BASE}/host`) {
-    baseDir = PUBLIC_DIR;
-    relative = '/host.html';
-    needsHostKey = true;
-  } else if (pathname.startsWith(`${CALLBOX_BASE}/`)) {
-    baseDir = PUBLIC_DIR;
-    relative = pathname.slice(CALLBOX_BASE.length);
-    if (relative === '/host.html' || relative === '/host') needsHostKey = true;
-  } else if (pathname === '/') {
-    if (fs.existsSync(path.join(SITE_DIR, 'index.html'))) {
-      baseDir = SITE_DIR;
-      relative = '/index.html';
-    } else {
-      res.writeHead(302, { Location: '/callbox/', 'Cache-Control': 'no-store' });
-      res.end();
-      return;
-    }
-  } else {
-    baseDir = SITE_DIR;
-    relative = pathname;
+  // Legacy API paths under /callbox now live at the root of call.swab.party.
+  if (pathname === '/callbox' || pathname === '/callbox/' || pathname.startsWith('/callbox/')) {
+    let target = pathname.slice('/callbox'.length) || '/';
+    if (!target.startsWith('/')) target = `/${target}`;
+    res.writeHead(308, {
+      Location: `${target}${url.search}`,
+      'Cache-Control': 'no-store'
+    });
+    res.end();
+    return;
   }
 
+  let relative = pathname;
+  if (pathname === '/' || pathname === '/index.html' || /^\/p\/[^/]+\/?$/.test(pathname)) {
+    relative = '/index.html';
+  } else if (pathname === '/host') {
+    relative = '/host.html';
+  }
+
+  const full = path.normalize(path.join(PUBLIC_DIR, relative));
+  if (full !== PUBLIC_DIR && !full.startsWith(PUBLIC_DIR + path.sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
+
+  const needsHostKey = full === path.join(PUBLIC_DIR, 'host.html');
   if (needsHostKey && !isLocalHostname(req.headers.host)) {
     res.writeHead(403, {
       'Content-Type': 'text/plain; charset=utf-8',
@@ -345,24 +336,6 @@ async function handleRequest(req, res) {
     });
     res.end('Host key required. Open the host console link printed by the installer.');
     return;
-  }
-
-  const full = path.normalize(path.join(baseDir, relative));
-  if (full !== baseDir && !full.startsWith(baseDir + path.sep)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Forbidden');
-    return;
-  }
-  if (full === path.join(PUBLIC_DIR, 'host.html') && !needsHostKey) {
-    // Catch alternate paths that normalize to host.html.
-    if (!keyMatches(url.searchParams.get('key'))) {
-      res.writeHead(403, {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'no-store'
-      });
-      res.end('Host key required. Open the host console link printed by the installer.');
-      return;
-    }
   }
 
   let stat;
@@ -560,8 +533,8 @@ function trustedCallersForHost() {
     mode: entry.mode,
     token: entry.token,
     url: cfg.publicUrl
-      ? `${cfg.publicUrl.replace(/\/+$/, '')}${CALLBOX_BASE}/p/${entry.token}`
-      : `${CALLBOX_BASE}/p/${entry.token}`
+      ? `${cfg.publicUrl.replace(/\/+$/, '')}/p/${entry.token}`
+      : `/p/${entry.token}`
   }));
 }
 

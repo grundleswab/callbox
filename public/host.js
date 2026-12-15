@@ -341,7 +341,7 @@
 
   function visitorUrl() {
     if (!state.publicUrl) return '';
-    return `${state.publicUrl.replace(/\/+$/, '')}/callbox/`;
+    return `${state.publicUrl.replace(/\/+$/, '')}/`;
   }
 
   function showPublicLink() {
@@ -468,7 +468,7 @@
       name.textContent = caller.name;
       const link = document.createElement('code');
       link.className = 'trusted-url';
-      link.textContent = caller.url || `/callbox/p/${caller.token}`;
+      link.textContent = caller.url || `/p/${caller.token}`;
       link.title = link.textContent;
       info.append(name, link);
 
@@ -512,7 +512,7 @@
   }
 
   async function copyTrustedLink(caller, button) {
-    const path = caller.url || `/callbox/p/${caller.token}`;
+    const path = caller.url || `/p/${caller.token}`;
     const text = /^https?:\/\//i.test(path) ? path : `${location.origin}${path}`;
     try {
       await navigator.clipboard.writeText(text);

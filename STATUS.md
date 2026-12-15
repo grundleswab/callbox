@@ -4,7 +4,7 @@ Updated: 2026-12-14
 
 ## Live now
 
-- **Callbox:** https://call.swab.party/callbox/
+- **Callbox:** https://call.swab.party/
 - **Portfolio:** https://swab.party/ (GitHub Pages; separate static repo)
 - **Host:** self-hosted Linux machine with the Chromium host console; host
   configuration and credentials stay local and are not committed
@@ -18,7 +18,7 @@ Updated: 2026-12-14
 
 ## Working features
 
-- **Callbox** at `/callbox/`
+- **Callbox** at `/`
   - Visitor request page with a clean responsive UI
   - Mandatory visitor name (UI + server validation)
   - Host availability toggle (online/offline, persisted as `acceptingCalls`)
@@ -27,11 +27,11 @@ Updated: 2026-12-14
   - Host banner sticky/self-healing state sync
   - PipeWire WebRTC echo cancellation on host (`callbox-aec.service`)
 - **Trusted priority callers**
-  - Personal `/callbox/p/<token>` links managed in the host console
+  - Personal `/p/<token>` links managed in the host console
   - Video + audio or audio-only auto-answer when host is online and free
   - Busy host gets a prompt to accept and kick the current call
 - **Trusted links / security**
-  - Host key required for `/host` and `/callbox/host`; host console routes and
+  - Host key required for `/host`; host console routes and
     host WebSocket connections are accepted only from localhost on the host
   - Tokens stored in mode-600 host config; not committed to git
   - Strict CSP, same-origin WebSocket check, bounded queue/rate limit

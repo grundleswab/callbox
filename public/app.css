@@ -1315,7 +1315,7 @@ code {
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/callbox/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -1323,7 +1323,7 @@ code {
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/callbox/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+  src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -1331,7 +1331,7 @@ code {
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/callbox/fonts/JetBrainsMono-Bold.woff2") format("woff2");
+  src: url("/fonts/JetBrainsMono-Bold.woff2") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -1339,7 +1339,7 @@ code {
 
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("/callbox/fonts/JetBrainsMono-ExtraBold.woff2") format("woff2");
+  src: url("/fonts/JetBrainsMono-ExtraBold.woff2") format("woff2");
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -1509,8 +1509,8 @@ body.visitor-body .brand-mark {
   border-radius: 0;
   background-color: var(--logo);
   box-shadow: none;
-  -webkit-mask: url("/callbox/logo-mark.webp") center / contain no-repeat;
-  mask: url("/callbox/logo-mark.webp") center / contain no-repeat;
+  -webkit-mask: url("/logo-mark.webp") center / contain no-repeat;
+  mask: url("/logo-mark.webp") center / contain no-repeat;
 }
 
 body.visitor-body .brand-copy {

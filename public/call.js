@@ -497,7 +497,7 @@
     try {
       const notification = new Notification(title, {
         body,
-        icon: '/callbox/favicon.svg',
+        icon: '/favicon.svg',
         tag: 'callbox-incoming',
         renotify: true
       });

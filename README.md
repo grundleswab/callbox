@@ -16,7 +16,7 @@ a TURN relay you configure).
        │  http://127.0.0.1:8080
        ▼
  Callbox Node server ───── WebSocket signaling ─────┐
-       │  /callbox/  /host  /ws  /healthz           │
+       │  /  /host  /ws  /healthz                   │
        │  WebRTC SDP / ICE                          │
        ▼                                            ▼
  host Chromium app window  ◀── DTLS-SRTP media ──▶  visitor browser
@@ -27,7 +27,7 @@ a TURN relay you configure).
 1. A small Node server listens on `127.0.0.1:8080`.
 2. The host console is opened locally in a Chromium app window with a secret
    key. It waits for calls.
-3. A visitor opens `/callbox/`, enters their name (required), and clicks
+3. A visitor opens `/`, enters their name (required), and clicks
    **Request a video call**. Their camera and microphone are requested at that
    moment, and they join a short queue.
 4. The host window rings, shows the caller's name, and offers **Accept** /
@@ -130,9 +130,9 @@ systemctl --user restart callbox
 systemctl --user disable --now callbox-tunnel.service
 ```
 
-`callbox public` prints `https://<your-domain>/callbox/`. The host console
+`callbox public` prints `https://<your-domain>/`. The host console
 displays the Callbox page URL, and trusted-caller links use
-`https://<your-domain>/callbox/p/<token>`. WebRTC media still goes peer-to-peer;
+`https://<your-domain>/p/<token>`. WebRTC media still goes peer-to-peer;
 the tunnel only carries the HTTP pages and WebSocket signaling.
 
 ### If no domain is available: Cloudflare Quick Tunnel
@@ -163,13 +163,13 @@ machine reboots.
 
 | Route | Serves |
 |---|---|
-| `/callbox/` | Callbox visitor page |
-| `/callbox/p/<token>` | Trusted caller page (legacy `/p/<token>` also works) |
-| `/callbox/host` or `/host` | Host console (host key required) |
-| `/callbox/<asset>` | Callbox CSS/JS/logo/favicon assets |
+| `/` | Callbox visitor page |
+| `/p/<token>` | Trusted caller page |
+| `/host` | Host console (host key required, local host only) |
+| `/<asset>` | Callbox CSS/JS/logo/favicon/font assets |
 | `/ws` | WebSocket signaling |
 | `/healthz` | Health JSON |
-| `/` | Optional static site if a `site/` directory exists beside `server.js`; otherwise redirects to `/callbox/` |
+| `/callbox/...` | Legacy paths permanently redirect to the matching root path |
 
 ## How it works
 
@@ -340,7 +340,7 @@ host.
 ### Trusted callers
 
 In the host console, **Trusted callers** creates a personal URL containing a
-random token, for example `https://…/callbox/p/<token>`. Add a name and choose:
+random token, for example `https://…/p/<token>`. Add a name and choose:
 
 - **Video + audio** — auto-answer with the camera and microphone.
 - **Audio only** — auto-answer with the microphone, leaving the host camera off
@@ -429,11 +429,11 @@ behavior depends on the host's PipeWire/ALSA setup.
 
 - The **host key** is 48 hex characters, generated on install, stored mode 600,
   compared in constant time, and never sent to visitors.
-- `/host` and `/callbox/host` refuse to render without the key, and only accept
+- `/host` refuses to render without the key, and only accepts
   requests addressed to loopback (`127.0.0.1`, `localhost`, `[::1]`). Host
   WebSocket connections are likewise restricted to local host requests. This
   keeps the host console local to the host machine even when a public tunnel
-  exposes `/callbox/`.
+  exposes the visitor page and WebSocket signaling.
 - The server accepts **one host** at a time; a second console replaces the first.
 - Visitors need no account because the intended flow is “ring the front desk”.
   Anyone with the public link can request a call. Protections:
@@ -442,7 +442,7 @@ behavior depends on the host's PipeWire/ALSA setup.
   - a bounded queue (default 3 waiting),
   - requests expire after 45 seconds,
   - the host can decline.
-- Trusted-caller links contain random tokens (`/callbox/p/<token>`); a valid
+- Trusted-caller links contain random tokens (`/p/<token>`); a valid
   token identifies the caller and enables auto-answer or the busy-host priority
   prompt. Tokens are sent only to the authenticated host console, compared with
   constant-time matching on request, and stored in the mode-600 config. Removing
@@ -475,7 +475,7 @@ The public visitor link does not change.
 | `siteName` | `Callbox` | Title shown on the public page |
 | `ownerName` | `the host` | Name shown to visitors |
 | `hostKey` | generated | Secret for the host console |
-| `publicUrl` | `""` | Base public site URL; Callbox page is `<publicUrl>/callbox/` |
+| `publicUrl` | `""` | Base public Callbox URL; trusted links use `<publicUrl>/p/<token>` |
 | `requestTimeoutSec` | `45` | How long a ring lasts |
 | `maxQueue` | `3` | Visitors allowed to wait (10–300 / 0–10 enforced) |
 | `acceptingCalls` | `true` | Host availability; toggled in the console and saved here |
@@ -525,7 +525,7 @@ without TLS and the host-key protection.
 
 ```bash
 callbox url          # local host console URL
-callbox public       # public Callbox page URL (/callbox/)
+callbox public       # public Callbox page URL (/)
 callbox host         # open the host console window
 callbox status       # systemd user service
 callbox health       # curl the local health endpoint
@@ -601,8 +601,8 @@ Chromium; set `CHROME_PATH` if it is not at `/usr/bin/chromium`.
 
 ```
 server.js                        HTTP, routing, WebSocket signaling, queue and call state
-public/index.html                Callbox visitor page (/callbox/)
-public/host.html                 host console (/host or /callbox/host)
+public/index.html                Callbox visitor page (/)
+public/host.html                 host console (/host)
 public/call.js                   WebRTC peer, media, ringtone, notifications, socket
 public/visitor.js                visitor state machine
 public/host.js                   host state machine
