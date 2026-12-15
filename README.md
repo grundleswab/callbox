@@ -165,7 +165,7 @@ machine reboots.
 |---|---|
 | `/` | Callbox visitor page |
 | `/p/<token>` | Trusted caller page |
-| `/host` | Host console (host key required, local host only) |
+| `/host` | Host console on the separate local console port (host key required; not served on the public port) |
 | `/<asset>` | Callbox CSS/JS/logo/favicon/font assets |
 | `/ws` | WebSocket signaling |
 | `/healthz` | Health JSON |
@@ -191,7 +191,8 @@ Tunnel or another HTTPS reverse proxy; do not expose port 8080 directly.
 
 `public/host.html` runs in a dedicated Chromium profile. The launcher:
 
-- opens `http://127.0.0.1:<port>/host?key=<key>` in `--app` mode,
+- opens `http://127.0.0.1:<hostConsolePort>/host?key=<key>` in `--app` mode
+  (default console port is `port + 1`, bound to loopback only),
 - keeps the display awake with a screen wake lock,
 - blocks system sleep with `systemd-inhibit`,
 - auto-approves camera/microphone prompts **for this local profile only**
@@ -429,11 +430,7 @@ behavior depends on the host's PipeWire/ALSA setup.
 
 - The **host key** is 48 hex characters, generated on install, stored mode 600,
   compared in constant time, and never sent to visitors.
-- `/host` refuses to render without the key, and only accepts
-  requests addressed to loopback (`127.0.0.1`, `localhost`, `[::1]`). Host
-  WebSocket connections are likewise restricted to local host requests. This
-  keeps the host console local to the host machine even when a public tunnel
-  exposes the visitor page and WebSocket signaling.
+- The host console runs on a separate `127.0.0.1` listener (default `port + 1`) that is never included in the Cloudflare Tunnel ingress. The public listener returns `403` for `/host` and `/host.html`, and host WebSocket connections only work on the local console listener with a valid key.
 - The server accepts **one host** at a time; a second console replaces the first.
 - Visitors need no account because the intended flow is “ring the front desk”.
   Anyone with the public link can request a call. Protections:
@@ -470,7 +467,8 @@ The public visitor link does not change.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `port` | `8080` | Local HTTP/WS port |
+| `port` | `8080` | Public local HTTP/WS port (tunnel target) |
+| `hostConsolePort` | `port + 1` | Separate loopback-only host console port |
 | `host` | `127.0.0.1` | Bind address; keep local |
 | `siteName` | `Callbox` | Title shown on the public page |
 | `ownerName` | `the host` | Name shown to visitors |
@@ -495,7 +493,7 @@ runs detached as `/bin/sh -c`. Example for an extra desktop notification:
 The browser modal and ringtone do not depend on this.
 
 Environment overrides (useful for development): `CALLBOX_CONFIG`,
-`CALLBOX_PORT`, `CALLBOX_HOST`, `CALLBOX_SITE_NAME`, `CALLBOX_OWNER_NAME`,
+`CALLBOX_PORT`, `CALLBOX_HOST_CONSOLE_PORT`, `CALLBOX_HOST`, `CALLBOX_SITE_NAME`, `CALLBOX_OWNER_NAME`,
 `CALLBOX_PUBLIC_URL`, `CALLBOX_RING_CMD`, `CALLBOX_STUN` (comma-separated, or
 `none`), `TURN_URL`, `TURN_USERNAME`, `TURN_PASSWORD`.
 

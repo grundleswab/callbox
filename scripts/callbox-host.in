@@ -14,9 +14,11 @@ if [ ! -f "$CONFIG" ]; then
   exit 1
 fi
 
-read -r PORT KEY < <("$NODE" -e '
+read -r PORT HOST_PORT KEY < <("$NODE" -e '
   const c = require(process.argv[1]);
-  process.stdout.write(String(c.port || 8080) + " " + String(c.hostKey || "") + "\n");
+  const port = Number(c.port || 8080);
+  const hostPort = Number(c.hostConsolePort || (port < 65535 ? port + 1 : 8081));
+  process.stdout.write(port + " " + hostPort + " " + String(c.hostKey || "") + "\n");
 ' "$CONFIG")
 
 if [ -z "${KEY:-}" ]; then
@@ -26,7 +28,7 @@ fi
 
 mkdir -p "$PROFILE"
 
-URL="http://127.0.0.1:${PORT}/host?key=${KEY}"
+URL="http://127.0.0.1:${HOST_PORT}/host?key=${KEY}"
 
 ARGS=(
   "--app=${URL}"
@@ -42,6 +44,7 @@ ARGS=(
   "--test-type"
   "--autoplay-policy=no-user-gesture-required"
   "--use-fake-ui-for-media-stream"
+  "--disable-extensions"
   "--disable-background-timer-throttling"
   "--disable-renderer-backgrounding"
   "--disable-backgrounding-occluded-windows"

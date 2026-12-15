@@ -172,7 +172,12 @@ NODE
 fi
 
 HOST_KEY="$("$NODE_BIN" -e 'console.log(require(process.argv[1]).hostKey)' "$CONFIG")"
-HOST_URL="http://127.0.0.1:${PORT}/host?key=${HOST_KEY}"
+HOST_CONSOLE_PORT="$("$NODE_BIN" -e '
+  const c = require(process.argv[1]);
+  const p = Number(c.port || 8080);
+  console.log(c.hostConsolePort || (p < 65535 ? p + 1 : 8081));
+' "$CONFIG")"
+HOST_URL="http://127.0.0.1:${HOST_CONSOLE_PORT}/host?key=${HOST_KEY}"
 
 render() {
   sed \

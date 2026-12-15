@@ -39,6 +39,7 @@ const MAX_MESSAGE_BYTES = 128 * 1024;
 
 const DEFAULTS = {
   port: 8080,
+  hostConsolePort: 0,
   host: '127.0.0.1',
   siteName: 'Callbox',
   ownerName: 'the host',
@@ -75,9 +76,9 @@ Options:
   -h, --help          Show this help
 
 Environment:
-  CALLBOX_CONFIG, CALLBOX_PORT, CALLBOX_HOST, CALLBOX_SITE_NAME,
-  CALLBOX_OWNER_NAME, CALLBOX_PUBLIC_URL, CALLBOX_RING_CMD,
-  CALLBOX_STUN (comma-separated STUN URLs, or "none"),
+  CALLBOX_CONFIG, CALLBOX_PORT, CALLBOX_HOST_CONSOLE_PORT, CALLBOX_HOST,
+  CALLBOX_SITE_NAME, CALLBOX_OWNER_NAME, CALLBOX_PUBLIC_URL,
+  CALLBOX_RING_CMD, CALLBOX_STUN (comma-separated STUN URLs, or "none"),
   TURN_URL, TURN_USERNAME, TURN_PASSWORD
 `);
   process.exit(0);
@@ -120,6 +121,9 @@ function loadConfig() {
   const cfg = { ...DEFAULTS, ...raw };
 
   if (process.env.CALLBOX_PORT) cfg.port = process.env.CALLBOX_PORT;
+  if (process.env.CALLBOX_HOST_CONSOLE_PORT) {
+    cfg.hostConsolePort = process.env.CALLBOX_HOST_CONSOLE_PORT;
+  }
   if (process.env.CALLBOX_HOST) cfg.host = process.env.CALLBOX_HOST;
   if (process.env.CALLBOX_SITE_NAME) cfg.siteName = process.env.CALLBOX_SITE_NAME;
   if (process.env.CALLBOX_OWNER_NAME) cfg.ownerName = process.env.CALLBOX_OWNER_NAME;
@@ -127,6 +131,13 @@ function loadConfig() {
   if (process.env.CALLBOX_RING_CMD) cfg.ringCommand = process.env.CALLBOX_RING_CMD;
 
   cfg.port = clampInt(cfg.port, DEFAULTS.port, 1, 65535);
+  const defaultHostPort = cfg.port < 65535 ? cfg.port + 1 : 8081;
+  if (raw.hostConsolePort === undefined && !process.env.CALLBOX_HOST_CONSOLE_PORT) {
+    cfg.hostConsolePort = defaultHostPort;
+  } else {
+    cfg.hostConsolePort = clampInt(cfg.hostConsolePort, defaultHostPort, 1, 65535);
+  }
+  if (cfg.hostConsolePort === cfg.port) cfg.hostConsolePort = defaultHostPort === cfg.port ? 8081 : defaultHostPort;
   cfg.requestTimeoutSec = clampInt(cfg.requestTimeoutSec, DEFAULTS.requestTimeoutSec, 10, 300);
   cfg.maxQueue = clampInt(cfg.maxQueue, DEFAULTS.maxQueue, 0, 10);
   cfg.acceptingCalls = cfg.acceptingCalls !== false;
@@ -164,12 +175,12 @@ if (argv.includes('--rotate-key')) {
   cfg.hostKey = crypto.randomBytes(24).toString('hex');
   saveConfig(cfg);
   console.log('New host key generated. Restart Callbox and the host window to use it:');
-  console.log(`  http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
+  console.log(`  http://127.0.0.1:${cfg.hostConsolePort}/host?key=${cfg.hostKey}`);
   process.exit(0);
 }
 
 if (argv.includes('--print-host-url')) {
-  console.log(`http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
+  console.log(`http://127.0.0.1:${cfg.hostConsolePort}/host?key=${cfg.hostKey}`);
   process.exit(0);
 }
 
@@ -251,7 +262,9 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
-async function handleRequest(req, res) {
+const HEALTH_CORS_ORIGINS = new Set(['https://swab.party', 'https://www.swab.party']);
+
+async function handleRequest(req, res, { consoleServer = false } = {}) {
   securityHeaders(res);
 
   let url;
@@ -263,8 +276,12 @@ async function handleRequest(req, res) {
     return;
   }
 
-  if (url.pathname === '/healthz') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!consoleServer && url.pathname === '/healthz') {
+    const origin = req.headers.origin;
+    if (origin && HEALTH_CORS_ORIGINS.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     sendJson(res, 200, {
       ok: true,
       hostOnline: isHostOnline(),
@@ -293,22 +310,34 @@ async function handleRequest(req, res) {
     return;
   }
 
-  // Legacy API paths under /callbox now live at the root of call.swab.party.
-  if (pathname === '/callbox' || pathname === '/callbox/' || pathname.startsWith('/callbox/')) {
-    let target = pathname.slice('/callbox'.length) || '/';
-    if (!target.startsWith('/')) target = `/${target}`;
-    res.writeHead(308, {
-      Location: `${target}${url.search}`,
-      'Cache-Control': 'no-store'
-    });
-    res.end();
-    return;
+  if (!consoleServer) {
+    // Legacy API paths under /callbox now live at the root of call.swab.party.
+    if (pathname === '/callbox' || pathname === '/callbox/' || pathname.startsWith('/callbox/')) {
+      let target = pathname.slice('/callbox'.length) || '/';
+      if (!target.startsWith('/')) target = `/${target}`;
+      res.writeHead(308, {
+        Location: `${target}${url.search}`,
+        'Cache-Control': 'no-store'
+      });
+      res.end();
+      return;
+    }
   }
 
   let relative = pathname;
-  if (pathname === '/' || pathname === '/index.html' || /^\/p\/[^/]+\/?$/.test(pathname)) {
-    relative = '/index.html';
-  } else if (pathname === '/host') {
+  if (!consoleServer) {
+    if (pathname === '/host' || pathname === '/host.html') {
+      res.writeHead(403, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Host console is only available on the local host console port.');
+      return;
+    }
+    if (pathname === '/' || pathname === '/index.html' || /^\/p\/[^/]+\/?$/.test(pathname)) {
+      relative = '/index.html';
+    }
+  } else if (pathname === '/host' || pathname === '/host.html') {
     relative = '/host.html';
   }
 
@@ -319,23 +348,32 @@ async function handleRequest(req, res) {
     return;
   }
 
-  const needsHostKey = full === path.join(PUBLIC_DIR, 'host.html');
-  if (needsHostKey && !isLocalHostname(req.headers.host)) {
-    res.writeHead(403, {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store'
-    });
-    res.end('Host console is only available locally on the host machine.');
-    return;
-  }
-
-  if (needsHostKey && !keyMatches(url.searchParams.get('key'))) {
-    res.writeHead(403, {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-store'
-    });
-    res.end('Host key required. Open the host console link printed by the installer.');
-    return;
+  const hostPagePath = path.join(PUBLIC_DIR, 'host.html');
+  if (full === hostPagePath) {
+    if (!consoleServer) {
+      res.writeHead(403, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Host console is only available on the local host console port.');
+      return;
+    }
+    if (!isLocalHostname(req.headers.host)) {
+      res.writeHead(403, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Host console is only available locally on the host machine.');
+      return;
+    }
+    if (!keyMatches(url.searchParams.get('key'))) {
+      res.writeHead(403, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      });
+      res.end('Host key required. Open the host console link printed by the installer.');
+      return;
+    }
   }
 
   let stat;
@@ -374,15 +412,20 @@ async function handleRequest(req, res) {
   stream.pipe(res);
 }
 
-const server = http.createServer((req, res) => {
-  handleRequest(req, res).catch((err) => {
-    console.error('Callbox: request error:', err.message);
-    if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    }
-    res.end('Internal error');
+function createHttpServer(consoleServer) {
+  return http.createServer((req, res) => {
+    handleRequest(req, res, { consoleServer }).catch((err) => {
+      console.error('Callbox: request error:', err.message);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      }
+      res.end('Internal error');
+    });
   });
-});
+}
+
+const server = createHttpServer(false);
+const hostServer = createHttpServer(true);
 
 const wss = new WebSocketServer({
   noServer: true,
@@ -390,49 +433,55 @@ const wss = new WebSocketServer({
   perMessageDeflate: false
 });
 
-server.on('upgrade', (req, socket, head) => {
-  let url;
-  try {
-    url = new URL(req.url, 'http://localhost');
-  } catch {
-    socket.destroy();
-    return;
-  }
-  if (url.pathname !== '/ws') {
-    socket.destroy();
-    return;
-  }
-
-  // Same-origin check. Funnel preserves Host; X-Forwarded-Host is a fallback.
-  const origin = req.headers.origin;
-  if (origin) {
-    let originHost;
+function attachWebSocket(httpServer, consoleServer) {
+  httpServer.on('upgrade', (req, socket, head) => {
+    let url;
     try {
-      originHost = new URL(origin).host;
+      url = new URL(req.url, 'http://localhost');
     } catch {
       socket.destroy();
       return;
     }
-    const allowedHosts = new Set(
-      [req.headers.host, req.headers['x-forwarded-host']].filter(Boolean)
-    );
-    if (cfg.publicUrl) {
-      try {
-        allowedHosts.add(new URL(cfg.publicUrl).host);
-      } catch {
-        /* ignore malformed publicUrl */
-      }
-    }
-    if (!allowedHosts.has(originHost)) {
+    if (url.pathname !== '/ws') {
       socket.destroy();
       return;
     }
-  }
 
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    wss.emit('connection', ws, req);
+    // Same-origin check. Tunnel preserves Host; X-Forwarded-Host is a fallback.
+    const origin = req.headers.origin;
+    if (origin) {
+      let originHost;
+      try {
+        originHost = new URL(origin).host;
+      } catch {
+        socket.destroy();
+        return;
+      }
+      const allowedHosts = new Set(
+        [req.headers.host, consoleServer ? '' : req.headers['x-forwarded-host']].filter(Boolean)
+      );
+      if (!consoleServer && cfg.publicUrl) {
+        try {
+          allowedHosts.add(new URL(cfg.publicUrl).host);
+        } catch {
+          /* ignore malformed publicUrl */
+        }
+      }
+      if (!allowedHosts.has(originHost)) {
+        socket.destroy();
+        return;
+      }
+    }
+
+    req.callboxHostConsole = consoleServer;
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
   });
-});
+}
+
+attachWebSocket(server, false);
+attachWebSocket(hostServer, true);
 
 /* ------------------------------------------------------------------ */
 /* State                                                              */
@@ -771,7 +820,7 @@ function endRoom(reason, by, { notifyHost = true, scheduleNext = true } = {}) {
 
 function handleHello(ws, message) {
   if (message.role === 'host') {
-    if (!ws.isLocalHost) {
+    if (!ws.isHostConsole || !ws.isLocalHost) {
       sendError(ws, 'host-local-only', 'Host console must connect locally on the host machine.');
       later(() => ws.close(4003, 'host local only'), 30);
       return;
@@ -817,6 +866,11 @@ function handleHello(ws, message) {
   }
 
   if (message.role === 'visitor') {
+    if (ws.isHostConsole) {
+      sendError(ws, 'bad-role', 'Visitor connections must use the public Callbox page.');
+      ws.close(4002, 'bad role');
+      return;
+    }
     ws.role = 'visitor';
     ws.name = cleanName(message.name) || 'Guest';
     ws.inviteToken = typeof message.inviteToken === 'string' ? message.inviteToken : '';
@@ -1136,16 +1190,14 @@ wss.on('connection', (ws, req) => {
   }
 
   ws.isAlive = true;
+  ws.isHostConsole = Boolean(req.callboxHostConsole);
   ws.isLocalHost = isLocalHostname(req.headers.host);
   ws.role = null;
   ws.name = 'Guest';
   ws.lastRequestAt = 0;
-  ws.clientIp =
-    String(req.headers['x-forwarded-for'] || '')
-      .split(',')[0]
-      .trim() ||
-    req.socket.remoteAddress ||
-    'unknown';
+  const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+  const forwardedIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  ws.clientIp = cfIp || forwardedIp || req.socket.remoteAddress || 'unknown';
 
   ws.on('pong', () => {
     ws.isAlive = true;
@@ -1198,22 +1250,29 @@ const heartbeat = setInterval(() => {
 }, 30000);
 heartbeat.unref();
 
-server.on('error', (err) => {
+function handleServerError(err, label, port) {
   if (err.code === 'EADDRINUSE') {
-    console.error(`Callbox: port ${cfg.port} is already in use.`);
+    console.error(`Callbox: ${label} port ${port} is already in use.`);
   } else {
-    console.error('Callbox: server error:', err.message);
+    console.error(`Callbox: ${label} error:`, err.message);
   }
   process.exit(1);
-});
+}
+
+server.on('error', (err) => handleServerError(err, 'public', cfg.port));
+hostServer.on('error', (err) => handleServerError(err, 'host console', cfg.hostConsolePort));
 
 server.listen(cfg.port, cfg.host, () => {
   console.log(`Callbox listening on http://${cfg.host}:${cfg.port}`);
-  if (process.stdout.isTTY) {
-    console.log(`Host console: http://127.0.0.1:${cfg.port}/host?key=${cfg.hostKey}`);
-  }
   if (cfg.publicUrl) console.log(`Public page: ${cfg.publicUrl}`);
   console.log(`Config: ${CONFIG_PATH}`);
+});
+
+hostServer.listen(cfg.hostConsolePort, '127.0.0.1', () => {
+  console.log(`Host console listening on http://127.0.0.1:${cfg.hostConsolePort}`);
+  if (process.stdout.isTTY) {
+    console.log(`Host console URL: http://127.0.0.1:${cfg.hostConsolePort}/host?key=${cfg.hostKey}`);
+  }
 });
 
 function shutdown() {
@@ -1227,7 +1286,13 @@ function shutdown() {
     }
   }
   wss.close();
-  server.close(() => process.exit(0));
+  let openServers = 2;
+  const closed = () => {
+    openServers -= 1;
+    if (openServers <= 0) process.exit(0);
+  };
+  server.close(closed);
+  hostServer.close(closed);
   later(() => process.exit(0), 3000);
 }
 

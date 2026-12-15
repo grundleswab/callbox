@@ -20,12 +20,15 @@ const puppeteer = require('puppeteer-core');
 
 const APP_DIR = path.join(__dirname, '..');
 const PORT = 8200 + Math.floor(Math.random() * 400);
+const HOST_CONSOLE_PORT = PORT + 1;
 const BASE = `http://127.0.0.1:${PORT}`;
+const HOST_BASE = `http://127.0.0.1:${HOST_CONSOLE_PORT}`;
 const HOST_KEY = 'a'.repeat(48);
 const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'callbox-test-'));
 const CONFIG_PATH = path.join(TMP_DIR, 'config.json');
 const CONFIG = {
   port: PORT,
+  hostConsolePort: HOST_CONSOLE_PORT,
   host: '127.0.0.1',
   siteName: 'Callbox Test',
   ownerName: 'Sam',
@@ -129,7 +132,7 @@ async function main() {
       if (response.status() >= 400) console.log('[host http]', response.status(), response.url());
     });
 
-    await hostPage.goto(`${BASE}/host?key=${HOST_KEY}`, { waitUntil: 'networkidle0' });
+    await hostPage.goto(`${HOST_BASE}/host?key=${HOST_KEY}`, { waitUntil: 'networkidle0' });
     await hostPage.waitForFunction(
       () => window.__callbox?.host?.rpc?.connected === true,
       { timeout: 10000 }
@@ -648,14 +651,14 @@ async function main() {
 
     // Unauthorized host URL is refused before the page is served.
     const probe = await visitorContext.newPage();
-    const response = await probe.goto(`${BASE}/host?key=${'b'.repeat(48)}`, {
+    const response = await probe.goto(`${HOST_BASE}/host?key=${'b'.repeat(48)}`, {
       waitUntil: 'domcontentloaded'
     });
     assert.equal(response.status(), 403, 'bad host key is rejected');
     await probe.close();
 
-    // The host console is restricted to local host requests, even via tunnel.
-    const remoteHostStatus = await new Promise((resolve, reject) => {
+    // The public listener never serves the host console, even with the key.
+    const publicHostStatus = await new Promise((resolve, reject) => {
       const request = http.get(
         `${BASE}/host?key=${HOST_KEY}`,
         { headers: { Host: 'call.swab.party' } },
@@ -666,16 +669,33 @@ async function main() {
       );
       request.on('error', reject);
     });
-    assert.equal(remoteHostStatus, 403, 'host console refuses public tunnel host requests');
+    assert.equal(publicHostStatus, 403, 'public listener refuses host console requests');
 
     const healthCors = await new Promise((resolve, reject) => {
-      const request = http.get(`${BASE}/healthz`, (upstream) => {
-        resolve(upstream.headers['access-control-allow-origin']);
-        upstream.resume();
-      });
+      const request = http.get(
+        `${BASE}/healthz`,
+        { headers: { Origin: 'https://swab.party' } },
+        (upstream) => {
+          resolve(upstream.headers['access-control-allow-origin']);
+          upstream.resume();
+        }
+      );
       request.on('error', reject);
     });
-    assert.equal(healthCors, '*', 'health endpoint allows the portfolio status check');
+    assert.equal(healthCors, 'https://swab.party', 'health endpoint allows the portfolio origin');
+
+    const foreignCors = await new Promise((resolve, reject) => {
+      const request = http.get(
+        `${BASE}/healthz`,
+        { headers: { Origin: 'https://evil.example' } },
+        (upstream) => {
+          resolve(upstream.headers['access-control-allow-origin']);
+          upstream.resume();
+        }
+      );
+      request.on('error', reject);
+    });
+    assert.equal(foreignCors, undefined, 'health endpoint denies unknown origins');
 
     // The host console displays the public Callbox root URL.
     await hostPage.waitForFunction(

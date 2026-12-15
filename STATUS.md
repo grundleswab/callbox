@@ -31,11 +31,11 @@ Updated: 2026-12-14
   - Video + audio or audio-only auto-answer when host is online and free
   - Busy host gets a prompt to accept and kick the current call
 - **Trusted links / security**
-  - Host key required for `/host`; host console routes and
-    host WebSocket connections are accepted only from localhost on the host
+  - Host console runs on a separate loopback-only port (not in tunnel ingress);
+    host key required and host WebSocket accepts only the local console listener
   - Tokens stored in mode-600 host config; not committed to git
   - Strict CSP, same-origin WebSocket check, bounded queue/rate limit
-  - `/healthz` exposes read-only online status with CORS for the portfolio dot
+  - `/healthz` exposes read-only online status with CORS limited to swab.party
 - **Tests**
   - `npm test` — two-peer WebRTC E2E with fake devices
   - Routes, trusted links, auto-answer, busy preemption, online toggle,
