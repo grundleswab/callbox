@@ -175,6 +175,11 @@ if (argv.includes('--print-host-url')) {
   process.exit(0);
 }
 
+function isLocalHostname(hostHeader) {
+  const hostname = String(hostHeader || '').trim().toLowerCase();
+  return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(hostname);
+}
+
 function keyMatches(candidate) {
   if (!isValidKey(candidate)) return false;
   const a = Buffer.from(candidate);
@@ -261,6 +266,7 @@ async function handleRequest(req, res) {
   }
 
   if (url.pathname === '/healthz') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
     sendJson(res, 200, {
       ok: true,
       hostOnline: isHostOnline(),
@@ -321,6 +327,15 @@ async function handleRequest(req, res) {
   } else {
     baseDir = SITE_DIR;
     relative = pathname;
+  }
+
+  if (needsHostKey && !isLocalHostname(req.headers.host)) {
+    res.writeHead(403, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store'
+    });
+    res.end('Host console is only available locally on the host machine.');
+    return;
   }
 
   if (needsHostKey && !keyMatches(url.searchParams.get('key'))) {
@@ -783,6 +798,11 @@ function endRoom(reason, by, { notifyHost = true, scheduleNext = true } = {}) {
 
 function handleHello(ws, message) {
   if (message.role === 'host') {
+    if (!ws.isLocalHost) {
+      sendError(ws, 'host-local-only', 'Host console must connect locally on the host machine.');
+      later(() => ws.close(4003, 'host local only'), 30);
+      return;
+    }
     if (!keyMatches(message.key)) {
       send(ws, { type: 'error', code: 'bad-key', message: 'Invalid host key.' });
       later(() => ws.close(4003, 'bad key'), 30);
@@ -1143,6 +1163,7 @@ wss.on('connection', (ws, req) => {
   }
 
   ws.isAlive = true;
+  ws.isLocalHost = isLocalHostname(req.headers.host);
   ws.role = null;
   ws.name = 'Guest';
   ws.lastRequestAt = 0;

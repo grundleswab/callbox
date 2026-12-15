@@ -429,8 +429,11 @@ behavior depends on the host's PipeWire/ALSA setup.
 
 - The **host key** is 48 hex characters, generated on install, stored mode 600,
   compared in constant time, and never sent to visitors.
-- `/host` and `/callbox/host` refuse to render without the key; the WebSocket
-  refuses a host hello with a bad key.
+- `/host` and `/callbox/host` refuse to render without the key, and only accept
+  requests addressed to loopback (`127.0.0.1`, `localhost`, `[::1]`). Host
+  WebSocket connections are likewise restricted to local host requests. This
+  keeps the host console local to the host machine even when a public tunnel
+  exposes `/callbox/`.
 - The server accepts **one host** at a time; a second console replaces the first.
 - Visitors need no account because the intended flow is “ring the front desk”.
   Anyone with the public link can request a call. Protections:

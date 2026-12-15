@@ -653,6 +653,29 @@ async function main() {
     assert.equal(response.status(), 403, 'bad host key is rejected');
     await probe.close();
 
+    // The host console is restricted to local host requests, even via tunnel.
+    const remoteHostStatus = await new Promise((resolve, reject) => {
+      const request = http.get(
+        `${BASE}/host?key=${HOST_KEY}`,
+        { headers: { Host: 'call.swab.party' } },
+        (upstream) => {
+          upstream.resume();
+          resolve(upstream.statusCode);
+        }
+      );
+      request.on('error', reject);
+    });
+    assert.equal(remoteHostStatus, 403, 'host console refuses public tunnel host requests');
+
+    const healthCors = await new Promise((resolve, reject) => {
+      const request = http.get(`${BASE}/healthz`, (upstream) => {
+        resolve(upstream.headers['access-control-allow-origin']);
+        upstream.resume();
+      });
+      request.on('error', reject);
+    });
+    assert.equal(healthCors, '*', 'health endpoint allows the portfolio status check');
+
     console.log('\nE2E PASS');
     console.log(`screenshots: ${TMP_DIR}/host.png, ${TMP_DIR}/visitor.png`);
   } catch (error) {

@@ -4,12 +4,13 @@ Updated: 2026-12-14
 
 ## Live now
 
-- **Callbox:** https://swab.party/callbox/
+- **Callbox:** https://call.swab.party/callbox/
+- **Portfolio:** https://swab.party/ (GitHub Pages; separate static repo)
 - **Host:** self-hosted Linux machine with the Chromium host console; host
   configuration and credentials stay local and are not committed
 - **Tested on:** Arch Linux with Chromium and a Logitech C270 USB
   webcam/microphone (PipeWire WebRTC echo cancellation)
-- **Edge:** Cloudflare Named Tunnel routing the public domain to
+- **Edge:** Cloudflare Named Tunnel routing `call.swab.party` to
   `http://127.0.0.1:8080` (Quick Tunnel disabled)
 - **Services on host:** `callbox.service`, `callbox-named-tunnel.service`,
   `callbox-aec.service`
@@ -30,9 +31,11 @@ Updated: 2026-12-14
   - Video + audio or audio-only auto-answer when host is online and free
   - Busy host gets a prompt to accept and kick the current call
 - **Trusted links / security**
-  - Host key required for `/host` and `/callbox/host`
+  - Host key required for `/host` and `/callbox/host`; host console routes and
+    host WebSocket connections are accepted only from localhost on the host
   - Tokens stored in mode-600 host config; not committed to git
   - Strict CSP, same-origin WebSocket check, bounded queue/rate limit
+  - `/healthz` exposes read-only online status with CORS for the portfolio dot
 - **Tests**
   - `npm test` — two-peer WebRTC E2E with fake devices
   - Routes, trusted links, auto-answer, busy preemption, online toggle,
@@ -40,7 +43,7 @@ Updated: 2026-12-14
 
 ## In progress / next
 
-- **Hosting migration exploration**
+- **Callbox hosting options (future)**
   - Option A: keep the Callbox server on the self-hosted Linux host + free
     Cloudflare Named Tunnel (current, lowest cost, host PC must stay on)
   - Option B: move the Node signaling server to an always-on cloud VM
