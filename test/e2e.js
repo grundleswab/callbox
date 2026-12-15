@@ -748,6 +748,47 @@ async function main() {
     await onlineSnapshot;
     observer.close();
 
+    // Removed or unknown trusted links return the branded 404 page, and a
+    // preloaded page with an inactive token is refused.
+    const expiredProbe = await visitorContext.newPage();
+    const expiredResponse = await expiredProbe.goto(
+      `${BASE}/p/removed-token-placeholder`,
+      { waitUntil: 'domcontentloaded' }
+    );
+    assert.equal(expiredResponse.status(), 404, 'unknown trusted link returns 404');
+    assert.match(
+      await expiredProbe.$eval('body', (el) => el.innerText),
+      /isn't active/i,
+      'expired trusted link shows the inactive-link page'
+    );
+    await expiredProbe.close();
+
+    const invalidInvite = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { origin: 'https://swab.party' });
+      const timer = setTimeout(() => reject(new Error('invalid invite timeout')), 5000);
+      ws.on('open', () => {
+        ws.send(
+          JSON.stringify({
+            type: 'hello',
+            role: 'visitor',
+            name: 'Expired link',
+            inviteToken: 'removed-token-placeholder'
+          })
+        );
+        ws.send(JSON.stringify({ type: 'request', name: 'Expired link' }));
+      });
+      ws.on('message', (data) => {
+        const message = JSON.parse(data.toString());
+        if (message.type === 'error' && message.code === 'invite-invalid') {
+          clearTimeout(timer);
+          ws.close();
+          resolve(message.code);
+        }
+      });
+      ws.on('error', reject);
+    });
+    assert.equal(invalidInvite, 'invite-invalid', 'inactive token is rejected at request time');
+
     // Legacy /callbox paths redirect to the root paths.
     const legacyRedirects = await new Promise((resolve, reject) => {
       const results = [];

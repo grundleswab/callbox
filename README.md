@@ -361,8 +361,9 @@ Behavior:
 - Trusted callers bypass the normal waiting-list limit. Their configured name is
   what the host sees, not the name typed on the page (the page still requires a
   name).
-- Removing a trusted caller revokes the link immediately; the page then falls
-  back to a normal guest request.
+- Removing a trusted caller revokes the link immediately; the link returns the
+  branded 404/inactive-link page, and an already-open page cannot submit a call
+  with the removed token.
 - Auto-answer turns on the host mic (and camera unless audio only) without a
   click, so treat a trusted link as a secret and keep the **Online** switch as
   the master pause. Tokens are stored in the local config file (mode 600) so

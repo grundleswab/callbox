@@ -326,6 +326,7 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
   }
 
   let relative = pathname;
+  let statusCode = 200;
   if (!consoleServer) {
     if (pathname === '/host' || pathname === '/host.html') {
       res.writeHead(403, {
@@ -335,8 +336,16 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
       res.end('Host console is only available on the local host console port.');
       return;
     }
-    if (pathname === '/' || pathname === '/index.html' || /^\/p\/[^/]+\/?$/.test(pathname)) {
+    if (pathname === '/' || pathname === '/index.html') {
       relative = '/index.html';
+    } else if (/^\/p\/[^/]+\/?$/.test(pathname)) {
+      const token = pathname.split('/')[2] || '';
+      if (findTrustedByToken(token)) {
+        relative = '/index.html';
+      } else {
+        relative = '/404.html';
+        statusCode = 404;
+      }
     }
   } else if (pathname === '/host' || pathname === '/host.html') {
     relative = '/host.html';
@@ -399,7 +408,7 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
     return;
   }
 
-  res.writeHead(200, {
+  res.writeHead(statusCode, {
     'Content-Type': type,
     'Content-Length': stat.size,
     'Cache-Control': 'no-store'
@@ -900,6 +909,16 @@ function handleVisitorMessage(ws, message) {
       if (pending && pending.visitor === ws) return;
       if (queue.includes(ws)) return;
 
+      const inviteToken =
+        (typeof message.inviteToken === 'string' && message.inviteToken) ||
+        ws.inviteToken ||
+        '';
+      const trusted = findTrustedByToken(inviteToken);
+      if (inviteToken && !trusted) {
+        sendError(ws, 'invite-invalid', 'This Callbox link is no longer active.');
+        return;
+      }
+
       const name = cleanName(message.name);
       if (!name) {
         sendError(ws, 'name-required', 'Please enter your name.');
@@ -910,12 +929,6 @@ function handleVisitorMessage(ws, message) {
         sendError(ws, 'host-offline', 'The host is offline right now.');
         return;
       }
-
-      const inviteToken =
-        (typeof message.inviteToken === 'string' && message.inviteToken) ||
-        ws.inviteToken ||
-        '';
-      const trusted = findTrustedByToken(inviteToken);
 
       if (trusted) {
         if (!rateOk(ws, ws.clientIp || 'unknown')) {
