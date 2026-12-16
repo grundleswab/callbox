@@ -133,6 +133,16 @@
   applyConfig();
   setView('lobby');
 
+  function setHostDot(kind) {
+    document.querySelectorAll('.host-dot').forEach((dot) => C.setDot(dot, kind));
+  }
+
+  function setHostStatus(text) {
+    document.querySelectorAll('.host-status').forEach((status) => {
+      status.textContent = text;
+    });
+  }
+
   function connect() {
     state.rpc = C.connect({
       role: 'visitor',
@@ -140,8 +150,8 @@
       inviteToken: state.inviteToken,
       onOpen() {
         if (!state.inCall) {
-          C.setDot(els.hostDot, null);
-          els.hostStatus.textContent = 'Connecting…';
+          setHostDot(null);
+          setHostStatus('Connecting…');
         }
       },
       onMessage: handleMessage,
@@ -266,23 +276,23 @@
     if (state.snapshot.hostOnline) {
       const busy =
         state.snapshot.busy || state.snapshot.pending || state.snapshot.queue > 0;
-      C.setDot(els.hostDot, busy ? 'busy' : 'online');
+      setHostDot(busy ? 'busy' : 'online');
       if (state.ringing) {
-        els.hostStatus.textContent = 'Ringing…';
+        setHostStatus('Ringing…');
       } else if (state.snapshot.busy) {
-        els.hostStatus.textContent = state.snapshot.queue
+        setHostStatus(state.snapshot.queue
           ? `On a call · ${state.snapshot.queue} waiting`
-          : 'On a call';
+          : 'On a call');
       } else if (state.snapshot.pending) {
-        els.hostStatus.textContent = 'Answering a call';
+        setHostStatus('Answering a call');
       } else if (state.snapshot.queue > 0) {
-        els.hostStatus.textContent = `${state.snapshot.queue} waiting`;
+        setHostStatus(`${state.snapshot.queue} waiting`);
       } else {
-        els.hostStatus.textContent = 'Available now';
+        setHostStatus('Available now');
       }
     } else {
-      C.setDot(els.hostDot, 'offline');
-      els.hostStatus.textContent = 'Offline';
+      setHostDot('offline');
+      setHostStatus('Offline');
     }
 
     if (state.view === 'waiting' && !state.ringing) {
@@ -889,8 +899,8 @@
 
   function handleSocketClose() {
     if (state.blocked) {
-      C.setDot(els.hostDot, 'offline');
-      els.hostStatus.textContent = 'Offline';
+      setHostDot('offline');
+      setHostStatus('Offline');
       return;
     }
     if (state.inCall) {
@@ -905,8 +915,8 @@
       setView('lobby');
       setNotice('Connection lost. Reconnecting…');
     }
-    C.setDot(els.hostDot, 'offline');
-    els.hostStatus.textContent = 'Reconnecting…';
+    setHostDot('offline');
+    setHostStatus('Reconnecting…');
   }
 
   function setView(view) {

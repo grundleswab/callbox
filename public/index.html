@@ -13,7 +13,7 @@
     <link rel="preload" href="/fonts/JetBrainsMono-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
     <script src="/theme.js?v=7"></script>
-    <link rel="stylesheet" href="/app.css?v=34" />
+    <link rel="stylesheet" href="/app.css?v=35" />
   </head>
   <body class="visitor-body">
     <main class="shell">
@@ -42,13 +42,17 @@
             </div>
           </div>
           <div class="brand-status" aria-live="polite">
-            <span id="hostDot" class="dot"></span>
-            <span id="hostStatus">Connecting…</span>
+            <span id="hostDot" class="dot host-dot"></span>
+            <span id="hostStatus" class="host-status">Connecting…</span>
           </div>
         </div>
       </header>
 
       <section id="lobbyView" class="card lobby" aria-labelledby="lobbyTitle">
+        <div class="lobby-status brand-status" aria-live="polite">
+          <span class="dot host-dot"></span>
+          <span class="host-status">Connecting…</span>
+        </div>
         <div class="intro">
           <p class="eyebrow">Callbox · direct line</p>
           <h2 id="lobbyTitle">Request a video call</h2>
@@ -214,6 +218,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/visitor.js?v=28"></script>
+    <script src="/visitor.js?v=29"></script>
   </body>
 </html>

@@ -3274,3 +3274,63 @@ body.visitor-body .message-status.is-error {
   gap: 6px;
   margin: 6px 0;
 }
+
+
+body.visitor-body .lobby-status {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  body.visitor-body .header-tools {
+    flex: none;
+    gap: 4px;
+  }
+
+  body.visitor-body .header-tools .brand-status {
+    display: none;
+  }
+
+  body.visitor-body .theme-controls {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  body.visitor-body .theme-preset-btn {
+    max-width: 104px;
+    padding: 5px 5px;
+    gap: 4px;
+  }
+
+  body.visitor-body .brand {
+    gap: 8px;
+  }
+
+  body.visitor-body .brand-title-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  body.visitor-body .card.lobby {
+    position: relative;
+    padding-top: 46px;
+  }
+
+  body.visitor-body .lobby-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    margin: 0;
+    padding: 5px 8px;
+    border: 2px solid var(--line-strong);
+    border-radius: 2px;
+    background: var(--panel);
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+  }
+}
