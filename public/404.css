@@ -68,14 +68,89 @@ main {
 }
 
 .logo {
+  position: relative;
   width: 92px;
   height: 81px;
-  object-fit: contain;
   display: block;
   margin-bottom: 32px;
+}
+
+.logo::before,
+.logo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background-color: #fff;
-  -webkit-mask: url("/logo-mark.webp") center / contain no-repeat;
-  mask: url("/logo-mark.webp") center / contain no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+.logo::before {
+  -webkit-mask-image: url("/logo-mark.webp");
+  mask-image: url("/logo-mark.webp");
+  opacity: 1;
+  transition: opacity 0.04s linear;
+}
+
+.logo::after {
+  -webkit-mask-image: url("/logo-mark-x.webp");
+  mask-image: url("/logo-mark-x.webp");
+  opacity: 0;
+  transition: opacity 0.04s linear;
+}
+
+.logo.is-glitching::before {
+  opacity: 0;
+}
+
+.logo.is-glitching::after {
+  opacity: 1;
+}
+
+.logo.is-glitching {
+  animation: logo-glitch 0.52s steps(1, end) both;
+}
+
+@keyframes logo-glitch {
+  0% {
+    transform: translate(0) skewX(0);
+  }
+
+  12% {
+    transform: translate(-5px, 1px) skewX(-7deg);
+  }
+
+  24% {
+    transform: translate(4px, -2px) skewX(5deg);
+  }
+
+  36% {
+    transform: translate(-3px, 1px) skewX(-4deg);
+  }
+
+  48% {
+    transform: translate(3px, -1px) skewX(3deg);
+  }
+
+  60% {
+    transform: translate(-2px, 0) skewX(-3deg);
+  }
+
+  72% {
+    transform: translate(2px, 1px) skewX(2deg);
+  }
+
+  84% {
+    transform: translate(-1px, -1px) skewX(-1deg);
+  }
+
+  100% {
+    transform: translate(0) skewX(0);
+  }
 }
 
 .code {
@@ -134,5 +209,9 @@ p {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.001ms !important;
+  }
+
+  .logo.is-glitching {
+    animation: none !important;
   }
 }
