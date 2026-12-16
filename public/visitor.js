@@ -801,10 +801,13 @@
   }
 })();
 
-/* Periodically wink the Callbox logo with the speaker icon (same timing as swab.party) */
+/* Periodically wink the Callbox logo and favicon with the speaker icon (same timing as swab.party) */
 (() => {
   const mark = document.querySelector('.brand-mark');
   if (!mark) return;
+  const icon = document.querySelector('link[rel="icon"]');
+  const openHref = icon ? icon.getAttribute('href') || '/logo-mark.webp' : '';
+  const winkHref = '/logo-mark-wink.webp';
 
   const CYCLE_MS = 12000;
   const FIRST_WINK_MS = 2000;
@@ -813,13 +816,21 @@
   let nextWinkAt = performance.now() + FIRST_WINK_MS;
   let winkTimer = null;
 
+  function setFavicon(href) {
+    if (icon && href && icon.getAttribute('href') !== href) {
+      icon.setAttribute('href', href);
+    }
+  }
+
   function tick() {
     const now = performance.now();
     if (now >= nextWinkAt) {
       mark.classList.add('is-winking');
+      setFavicon(winkHref);
       window.clearTimeout(winkTimer);
       winkTimer = window.setTimeout(() => {
         mark.classList.remove('is-winking');
+        setFavicon(openHref);
       }, WINK_DURATION_MS);
       nextWinkAt += CYCLE_MS;
       while (nextWinkAt <= now) nextWinkAt += CYCLE_MS;
