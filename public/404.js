@@ -1,4 +1,4 @@
-/* 404 logo glitch: briefly flip to X-eyed logo */
+/* 404 logo glitch: burst to X-eyed logo, hold, then burst back */
 'use strict';
 
 (() => {
@@ -7,19 +7,35 @@
 
   const FIRST_GLITCH_MS = 1600;
   const CYCLE_MS = 8000;
-  const GLITCH_DURATION_MS = 520;
+  const BURST_MS = 380;
+  const HOLD_MS = 1500;
 
   let nextGlitchAt = performance.now() + FIRST_GLITCH_MS;
-  let glitchTimer = null;
+  let burstInTimer = null;
+  let burstOutTimer = null;
+  let endTimer = null;
+
+  function startGlitch() {
+    window.clearTimeout(burstInTimer);
+    window.clearTimeout(burstOutTimer);
+    window.clearTimeout(endTimer);
+
+    logo.classList.add('is-glitching', 'is-bursting');
+    burstInTimer = window.setTimeout(() => {
+      logo.classList.remove('is-bursting');
+    }, BURST_MS);
+    burstOutTimer = window.setTimeout(() => {
+      logo.classList.add('is-bursting');
+    }, BURST_MS + HOLD_MS);
+    endTimer = window.setTimeout(() => {
+      logo.classList.remove('is-bursting', 'is-glitching');
+    }, BURST_MS + HOLD_MS + BURST_MS);
+  }
 
   function tick() {
     const now = performance.now();
     if (now >= nextGlitchAt) {
-      logo.classList.add('is-glitching');
-      window.clearTimeout(glitchTimer);
-      glitchTimer = window.setTimeout(() => {
-        logo.classList.remove('is-glitching');
-      }, GLITCH_DURATION_MS);
+      startGlitch();
       nextGlitchAt += CYCLE_MS;
       while (nextGlitchAt <= now) nextGlitchAt += CYCLE_MS;
     }
