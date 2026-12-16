@@ -70,9 +70,10 @@
     if (!button) return;
     const theme = root.dataset.theme === 'light' ? 'light' : 'dark';
     const label = document.getElementById('themeLabel');
-    if (label) label.textContent = theme === 'light' ? '[LIGHT]' : '[DARK]';
+    const visibleLabel = theme === 'light' ? '[LIGHT]' : '[DARK]';
+    if (label) label.textContent = visibleLabel;
     button.title = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
-    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-label', `${visibleLabel} — ${button.title}`);
     button.dataset.theme = theme;
   }
 
