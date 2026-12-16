@@ -105,6 +105,29 @@ async function main() {
   try {
     await waitForServer(server, () => serverLog);
 
+    // The initial HTML must already carry the configured owner name instead of
+    // flashing the generic "the host" placeholder before WebSocket connects.
+    const initialHtml = await new Promise((resolve, reject) => {
+      http
+        .get(`${BASE}/`, (response) => {
+          let body = '';
+          response.on('data', (chunk) => {
+            body += chunk;
+          });
+          response.on('end', () => resolve(body));
+        })
+        .on('error', reject);
+    });
+    assert.match(
+      initialHtml,
+      /<span id="ownerName">Sam<\/span>/,
+      'initial visitor HTML contains the configured owner name'
+    );
+    assert.ok(
+      !initialHtml.includes('{{OWNER_NAME}}') && !initialHtml.includes('{{SITE_NAME}}'),
+      'initial visitor HTML has all config placeholders replaced'
+    );
+
     browser = await puppeteer.launch({
       executablePath: findChromium(),
       headless: true,

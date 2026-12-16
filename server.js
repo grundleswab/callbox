@@ -265,6 +265,16 @@ function sendJson(res, status, body) {
 const PORTFOLIO_HOSTS = new Set(['swab.party', 'www.swab.party']);
 const HEALTH_CORS_ORIGINS = new Set(['https://swab.party', 'https://www.swab.party']);
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[ch]);
+}
+
 async function sendBranded404(req, res) {
   const file = path.join(PUBLIC_DIR, '404.html');
   try {
@@ -431,6 +441,28 @@ async function handleRequest(req, res, { consoleServer = false } = {}) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;
+  }
+
+  if (!consoleServer && full === path.join(PUBLIC_DIR, 'index.html')) {
+    try {
+      const template = await fsp.readFile(full, 'utf8');
+      const rendered = template
+        .replaceAll('{{SITE_NAME}}', escapeHtml(cfg.siteName))
+        .replaceAll('{{OWNER_NAME}}', escapeHtml(cfg.ownerName));
+      res.writeHead(statusCode, {
+        'Content-Type': type,
+        'Content-Length': Buffer.byteLength(rendered),
+        'Cache-Control': 'no-store'
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(rendered);
+      return;
+    } catch {
+      return sendBranded404(req, res);
+    }
   }
 
   res.writeHead(statusCode, {

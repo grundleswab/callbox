@@ -50,7 +50,11 @@
     rpc: null,
     peer: null,
     media: null,
-    config: { siteName: 'Callbox', ownerName: 'the host', maxQueue: 3 },
+    config: {
+      siteName: (els.siteName && els.siteName.textContent.trim()) || 'Callbox',
+      ownerName: (els.ownerName && els.ownerName.textContent.trim()) || 'the host',
+      maxQueue: 3
+    },
     snapshot: null,
     iceServers: [],
     view: 'lobby',
