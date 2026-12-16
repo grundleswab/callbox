@@ -147,36 +147,86 @@
     button.dataset.theme = theme;
   }
 
-  function updatePresetSelect() {
-    const select = document.getElementById('themePreset');
-    if (!select) return;
+  let menuOpen = false;
+
+  function closePresetMenu({ focusButton = false } = {}) {
+    const button = document.getElementById('themePresetButton');
+    const list = document.getElementById('themePresetList');
+    if (!button || !list) return;
+    menuOpen = false;
+    list.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    if (focusButton) button.focus();
+  }
+
+  function updatePresetMenu() {
+    const button = document.getElementById('themePresetButton');
+    const label = document.getElementById('themePresetLabel');
+    const list = document.getElementById('themePresetList');
+    if (!button || !label || !list) return;
     const mode = state.mode;
-    if (select.dataset.mode !== mode) {
-      select.innerHTML = '';
-      const fragment = document.createDocumentFragment();
-      for (const scheme of SCHEMES) {
-        if (scheme.mode !== mode) continue;
-        const option = document.createElement('option');
-        option.value = scheme.id;
-        option.textContent = scheme.name;
-        fragment.appendChild(option);
+    const scheme = SCHEME_BY_ID.get(state.schemes[mode]);
+    const currentName = scheme ? scheme.name : '';
+    label.textContent = currentName;
+    button.dataset.mode = mode;
+    button.setAttribute('aria-label', `${currentName} — choose ${mode} mode theme`);
+    if (list.dataset.mode !== mode || !list.children.length) {
+      list.innerHTML = '';
+      for (const item of SCHEMES) {
+        if (item.mode !== mode) continue;
+        const option = document.createElement('li');
+        option.className = 'theme-preset-option';
+        option.id = `theme-option-${item.id}`;
+        option.setAttribute('role', 'option');
+        option.setAttribute('data-scheme-id', item.id);
+        option.setAttribute('aria-selected', item.id === state.schemes[mode] ? 'true' : 'false');
+        option.tabIndex = -1;
+        option.textContent = item.name;
+        list.appendChild(option);
       }
-      select.appendChild(fragment);
-      select.dataset.mode = mode;
-      select.setAttribute('aria-label', mode === 'light' ? 'Light mode preset' : 'Dark mode preset');
+      list.dataset.mode = mode;
+      list.setAttribute('aria-label', mode === 'light' ? 'Light mode presets' : 'Dark mode presets');
     }
-    select.value = state.schemes[mode];
+    for (const option of list.querySelectorAll('[data-scheme-id]')) {
+      const selected = option.dataset.schemeId === state.schemes[mode];
+      option.setAttribute('aria-selected', selected ? 'true' : 'false');
+      option.classList.toggle('is-selected', selected);
+    }
+  }
+
+  function openPresetMenu() {
+    const button = document.getElementById('themePresetButton');
+    const list = document.getElementById('themePresetList');
+    if (!button || !list) return;
+    menuOpen = true;
+    list.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const selected = list.querySelector('[aria-selected="true"]') || list.querySelector('[role="option"]');
+    if (selected) selected.focus();
+  }
+
+  function movePresetOption(step) {
+    const list = document.getElementById('themePresetList');
+    if (!list) return;
+    const options = [...list.querySelectorAll('[role="option"]')];
+    if (!options.length) return;
+    const current = options.indexOf(document.activeElement);
+    let next = current + step;
+    if (next < 0) next = options.length - 1;
+    if (next >= options.length) next = 0;
+    options[next].focus();
   }
 
   function applyState() {
     root.dataset.theme = state.mode;
     root.dataset.scheme = state.schemes[state.mode];
     updateButton();
-    updatePresetSelect();
+    updatePresetMenu();
   }
 
   function setMode(mode) {
     if (!state.schemes[mode]) return;
+    if (menuOpen) closePresetMenu();
     state.mode = mode;
     applyState();
     persistState();
@@ -212,15 +262,67 @@
 
   const onReady = () => {
     applyState();
-    const button = document.getElementById('themeToggle');
-    if (button) {
-      button.addEventListener('click', () => {
+    const modeButton = document.getElementById('themeToggle');
+    if (modeButton) {
+      modeButton.addEventListener('click', () => {
         setMode(state.mode === 'light' ? 'dark' : 'light');
       });
     }
-    const select = document.getElementById('themePreset');
-    if (select) {
-      select.addEventListener('change', () => setPreset(select.value));
+    const presetButton = document.getElementById('themePresetButton');
+    const presetList = document.getElementById('themePresetList');
+    if (presetButton && presetList) {
+      presetButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (menuOpen) closePresetMenu();
+        else openPresetMenu();
+      });
+      presetButton.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          openPresetMenu();
+        } else if (event.key === 'Escape') {
+          closePresetMenu();
+        }
+      });
+      presetList.addEventListener('click', (event) => {
+        const option = event.target.closest('[role="option"]');
+        if (!option || !option.dataset.schemeId) return;
+        setPreset(option.dataset.schemeId);
+        closePresetMenu({ focusButton: true });
+      });
+      presetList.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          movePresetOption(1);
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          movePresetOption(-1);
+        } else if (event.key === 'Home') {
+          event.preventDefault();
+          const first = presetList.querySelector('[role="option"]');
+          if (first) first.focus();
+        } else if (event.key === 'End') {
+          event.preventDefault();
+          const options = presetList.querySelectorAll('[role="option"]');
+          if (options.length) options[options.length - 1].focus();
+        } else if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          const option = document.activeElement;
+          if (option && option.dataset.schemeId) {
+            setPreset(option.dataset.schemeId);
+            closePresetMenu({ focusButton: true });
+          }
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          closePresetMenu({ focusButton: true });
+        } else if (event.key === 'Tab') {
+          closePresetMenu();
+        }
+      });
+      document.addEventListener('click', (event) => {
+        if (!menuOpen) return;
+        if (!event.target.closest('.theme-menu')) closePresetMenu();
+      });
     }
   };
 

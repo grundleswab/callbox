@@ -2727,6 +2727,11 @@ html[data-theme][data-scheme="xbox-dark"] body.visitor-body {
 
 
 /* Theme preset controls */
+body.visitor-body .header-tools {
+  position: relative;
+  z-index: 40;
+}
+
 body.visitor-body .theme-controls {
   display: flex;
   align-items: center;
@@ -2734,35 +2739,102 @@ body.visitor-body .theme-controls {
   flex-wrap: wrap;
 }
 
-body.visitor-body .theme-preset {
+body.visitor-body .theme-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+body.visitor-body .theme-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-height: 32px;
-  max-width: 155px;
-  padding: 6px 24px 6px 8px;
+  max-width: 170px;
+  padding: 6px 8px 6px 9px;
   border: 2px solid var(--line-strong);
   border-radius: 2px;
-  background-color: transparent;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
+  background: transparent;
   color: var(--text-bright);
   font-family: var(--font);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
   white-space: nowrap;
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-body.visitor-body .theme-preset:hover,
-body.visitor-body .theme-preset:focus-visible {
+body.visitor-body #themePresetLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.visitor-body .theme-preset-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+}
+
+body.visitor-body .theme-preset-btn:hover,
+body.visitor-body .theme-preset-btn:focus-visible,
+body.visitor-body .theme-preset-btn[aria-expanded="true"] {
   background-color: var(--accent);
   color: var(--accent-ink);
   outline: none;
+}
+
+body.visitor-body .theme-preset-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 190px;
+  max-width: 250px;
+  max-height: 280px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 2px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--panel);
+  color: var(--text-bright);
+  box-shadow: var(--shadow);
+}
+
+body.visitor-body .theme-preset-list[hidden] {
+  display: none;
+}
+
+body.visitor-body .theme-preset-option {
+  padding: 7px 9px;
+  border-radius: 2px;
+  font-family: var(--font);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+body.visitor-body .theme-preset-option:hover,
+body.visitor-body .theme-preset-option:focus {
+  background: var(--accent);
+  color: var(--accent-ink);
+  outline: none;
+}
+
+body.visitor-body .theme-preset-option[aria-selected="true"] {
+  color: var(--accent);
+}
+
+body.visitor-body .theme-preset-option[aria-selected="true"]:hover,
+body.visitor-body .theme-preset-option[aria-selected="true"]:focus {
+  color: var(--accent-ink);
 }
 
 @media (max-width: 720px) {
@@ -2770,11 +2842,16 @@ body.visitor-body .theme-preset:focus-visible {
     gap: 5px;
   }
 
-  body.visitor-body .theme-preset {
+  body.visitor-body .theme-preset-btn {
     min-height: 28px;
     max-width: 112px;
-    padding: 5px 20px 5px 5px;
+    padding: 5px 6px;
+    gap: 5px;
     font-size: 0.56rem;
-    background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%;
+  }
+
+  body.visitor-body .theme-preset-list {
+    min-width: 170px;
+    max-width: 210px;
   }
 }
