@@ -842,7 +842,8 @@ function loadCallers() {
       if (!value || typeof value !== 'object') continue;
       const name = cleanName(value.name || '');
       const rings = clampInt(value.rings, 0, 0, 1000000);
-      if (name || rings) result[key] = { name, rings };
+      const blocked = Boolean(value.blocked);
+      if (name || rings || blocked) result[key] = { name, rings, blocked };
       if (Object.keys(result).length >= MAX_CALLERS) break;
     }
     return result;
@@ -867,7 +868,7 @@ function saveCallers() {
 
 function recordRing(ip) {
   const key = normalizeIpKey(ip);
-  const entry = callers[key] || { name: '', rings: 0 };
+  const entry = callers[key] || { name: '', rings: 0, blocked: false };
   entry.rings = Math.min(1000000, (entry.rings || 0) + 1);
   callers[key] = entry;
   const keys = Object.keys(callers);
@@ -875,7 +876,12 @@ function recordRing(ip) {
     delete callers[keys[0]];
   }
   saveCallers();
-  return { ip: key, customName: entry.name || '', rings: entry.rings };
+  return {
+    ip: key,
+    customName: entry.name || '',
+    rings: entry.rings,
+    blocked: Boolean(entry.blocked)
+  };
 }
 
 function callerInfoFor(ip) {
@@ -884,8 +890,15 @@ function callerInfoFor(ip) {
   return {
     ip: key,
     customName: entry && entry.name ? entry.name : '',
-    rings: entry && entry.rings ? entry.rings : 0
+    rings: entry && entry.rings ? entry.rings : 0,
+    blocked: Boolean(entry && entry.blocked)
   };
+}
+
+function isBlockedIp(ip) {
+  const key = normalizeIpKey(ip);
+  const entry = callers[key];
+  return Boolean(entry && entry.blocked);
 }
 
 setInterval(() => {
@@ -929,7 +942,8 @@ function maybeRing() {
     queue: queue.length,
     ip: call.ip,
     rings: call.rings,
-    customName: call.customName
+    customName: call.customName,
+    blocked: call.blocked
   });
   send(visitor, { type: 'ringing' });
   request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -1079,7 +1093,7 @@ function handleHello(ws, message) {
       callers: Object.fromEntries(
         Object.entries(callers).map(([ip, entry]) => [
           ip,
-          { name: entry.name || '', rings: entry.rings || 0 }
+          { name: entry.name || '', rings: entry.rings || 0, blocked: Boolean(entry.blocked) }
         ])
       ),
       queue: queue.length,
@@ -1103,6 +1117,11 @@ function handleHello(ws, message) {
     if (ws.isHostConsole) {
       sendError(ws, 'bad-role', 'Visitor connections must use the public Callbox page.');
       ws.close(4002, 'bad role');
+      return;
+    }
+    if (isBlockedIp(ws.clientIp)) {
+      sendError(ws, 'blocked', 'This Callbox access has been blocked.');
+      later(() => ws.close(4003, 'blocked'), 30);
       return;
     }
     ws.role = 'visitor';
@@ -1137,6 +1156,11 @@ function handleVisitorMessage(ws, message) {
       const trusted = findTrustedByToken(inviteToken);
       if (inviteToken && !trusted) {
         sendError(ws, 'invite-invalid', 'This Callbox link is no longer active.');
+        return;
+      }
+
+      if (isBlockedIp(ws.clientIp)) {
+        sendError(ws, 'blocked', 'This Callbox access has been blocked.');
         return;
       }
 
@@ -1193,7 +1217,8 @@ function handleVisitorMessage(ws, message) {
             mediaMode: trusted.mode,
             ip: call.ip,
             rings: call.rings,
-            customName: call.customName
+            customName: call.customName,
+            blocked: call.blocked
           });
           send(ws, { type: 'ringing', priority: true });
           request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -1243,6 +1268,14 @@ function handleVisitorMessage(ws, message) {
     }
 
     case 'message': {
+      if (isBlockedIp(ws.clientIp)) {
+        send(ws, {
+          type: 'message-error',
+          code: 'message-blocked',
+          message: 'This Callbox access has been blocked.'
+        });
+        return;
+      }
       const text = cleanMessageText(message.text);
       if (!text) {
         send(ws, {
@@ -1341,7 +1374,7 @@ function handleHostMessage(ws, message) {
     case 'caller-label': {
       const ip = normalizeIpKey(message.ip);
       const name = cleanName(message.name || '');
-      const entry = callers[ip] || { name: '', rings: 0 };
+      const entry = callers[ip] || { name: '', rings: 0, blocked: false };
       entry.name = name;
       callers[ip] = entry;
       saveCallers();
@@ -1349,9 +1382,43 @@ function handleHostMessage(ws, message) {
         type: 'caller-label-updated',
         ip,
         customName: name,
-        rings: entry.rings || 0
+        rings: entry.rings || 0,
+        blocked: Boolean(entry.blocked)
       });
       log(`caller label updated: ip=${ip} name=${name || '(cleared)'}`);
+      return;
+    }
+
+    case 'caller-block': {
+      const ip = normalizeIpKey(message.ip);
+      const blocked = Boolean(message.blocked);
+      const entry = callers[ip] || { name: '', rings: 0, blocked: false };
+      entry.blocked = blocked;
+      callers[ip] = entry;
+      saveCallers();
+      send(ws, { type: 'caller-block-updated', ip, blocked });
+      if (blocked) {
+        for (const client of wss.clients) {
+          if (client.role !== 'visitor' || normalizeIpKey(client.clientIp) !== ip) continue;
+          const index = queue.indexOf(client);
+          if (index >= 0) queue.splice(index, 1);
+          if (pending && pending.visitor === client) {
+            clearPending('blocked');
+          }
+          if (room && room.visitor === client) {
+            endRoom('blocked', 'host');
+          }
+          sendError(client, 'blocked', 'This Callbox access has been blocked.');
+          try {
+            client.close(4003, 'blocked');
+          } catch {
+            /* ignore */
+          }
+        }
+        sendSnapshot();
+        later(maybeRing, 300);
+      }
+      log(`caller ${blocked ? 'blocked' : 'unblocked'}: ip=${ip}`);
       return;
     }
 

@@ -3209,3 +3209,68 @@ body.visitor-body .message-status.is-error {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+
+.host-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.host-inline-btn:hover,
+.host-inline-btn:focus-visible {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.host-inline-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.host-inline-btn.host-inline-danger {
+  border-color: rgba(255, 107, 114, 0.45);
+  color: var(--danger);
+}
+
+.host-inline-btn.host-inline-danger:hover,
+.host-inline-btn.host-inline-danger:focus-visible {
+  background: var(--danger);
+  color: #1a0506;
+  border-color: var(--danger);
+}
+
+.host-inline-btn.is-blocked {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.incoming-block-btn {
+  display: flex;
+  margin: 8px auto 0;
+}
+
+.incoming-caller-info[hidden] + .incoming-block-btn,
+.incoming-block-btn[hidden] {
+  display: none;
+}
+
+.host-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}

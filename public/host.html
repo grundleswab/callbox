@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#060e16" />
     <title>Callbox — host</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/app.css?v=33" />
+    <link rel="stylesheet" href="/app.css?v=34" />
   </head>
   <body class="host-body">
     <main class="host-shell">
@@ -140,6 +140,7 @@
           <h2 id="callerName">Guest</h2>
           <p id="incomingMeta" class="muted">is asking to talk</p>
           <p id="incomingCallerInfo" class="incoming-caller-info" hidden></p>
+          <button id="incomingBlockBtn" class="host-inline-btn host-inline-danger incoming-block-btn" type="button" aria-pressed="false" hidden>Block IP</button>
           <div class="modal-actions">
             <button id="declineBtn" class="btn btn-ghost btn-xl" type="button">Decline</button>
             <button id="acceptBtn" class="btn btn-primary btn-xl" type="button">Accept</button>
@@ -168,11 +169,13 @@
 
           <div class="host-call-caller" id="hostCallCaller">
             <span class="host-call-ip" id="hostCallIp">IP —</span>
-            <label class="host-call-label" for="hostCallLabelInput">
-              <span>Name</span>
+            <span class="host-call-label" id="hostCallNameField" hidden>
+              <label for="hostCallLabelInput">Name</label>
               <input id="hostCallLabelInput" type="text" maxlength="40" placeholder="Name this IP" autocomplete="off" disabled />
-            </label>
-            <span class="host-call-rings" id="hostCallRings">Rang 0 times</span>
+            </span>
+            <span class="host-call-rings" id="hostCallRings">Called 0 times</span>
+            <button id="hostCallNameToggle" class="host-inline-btn" type="button" aria-expanded="false" aria-controls="hostCallNameField">Name</button>
+            <button id="hostCallBlockBtn" class="host-inline-btn host-inline-danger" type="button" aria-pressed="false">Block IP</button>
           </div>
 
           <video id="hostSelfVideo" class="self" autoplay muted playsinline hidden></video>
@@ -229,6 +232,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/host.js?v=25"></script>
+    <script src="/host.js?v=26"></script>
   </body>
 </html>

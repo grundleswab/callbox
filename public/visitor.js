@@ -79,6 +79,7 @@
     permissionBlocked: false,
     remoteMeter: null,
     requestedName: '',
+    blocked: false,
     ringRevealTimer: null,
     messageSending: false,
     messageSent: false,
@@ -294,6 +295,12 @@
 
   function updateRequestButton() {
     if (state.inCall) return;
+    if (state.blocked) {
+      els.requestBtn.disabled = true;
+      els.requestBtn.textContent = 'Access blocked';
+      els.lobbyHint.textContent = 'This Callbox access has been blocked.';
+      return;
+    }
     if (state.permissionBlocked) {
       els.requestBtn.disabled = true;
       els.requestBtn.textContent = 'Camera/mic blocked';
@@ -847,6 +854,21 @@
   }
 
   function handleError(message) {
+    if (message.code === 'blocked') {
+      state.blocked = true;
+      state.requesting = false;
+      state.ringing = false;
+      state.priorityRinging = false;
+      cleanupPeer();
+      cleanupMedia();
+      hidePermissionHelp();
+      setView('lobby');
+      setNotice('This Callbox access has been blocked.');
+      C.toast(els.toast, 'This Callbox access has been blocked.', { error: true });
+      if (state.rpc) state.rpc.close();
+      updateRequestButton();
+      return;
+    }
     state.requesting = false;
     state.ringing = false;
     state.priorityRinging = false;
@@ -866,6 +888,11 @@
   }
 
   function handleSocketClose() {
+    if (state.blocked) {
+      C.setDot(els.hostDot, 'offline');
+      els.hostStatus.textContent = 'Offline';
+      return;
+    }
     if (state.inCall) {
       cleanupCall();
       setNotice('Connection lost. Reconnecting…');
