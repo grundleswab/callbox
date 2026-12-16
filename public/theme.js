@@ -14,7 +14,7 @@
     { id: 'saffron-light', mode: 'light', name: 'Saffron' },
     { id: 'cobalt-light', mode: 'light', name: 'Cobalt' },
     { id: 'amethyst-light', mode: 'light', name: 'Amethyst' },
-    { id: 'amber-dark', mode: 'dark', name: 'Amber on Black' },
+    { id: 'amber-dark', mode: 'dark', name: 'Amber Glow' },
     { id: 'dracula-dark', mode: 'dark', name: 'Dracula' },
     { id: 'tokyo-night', mode: 'dark', name: 'Tokyo Night' },
     { id: 'latte-mocha', mode: 'dark', name: 'Catppuccin Mocha' },
