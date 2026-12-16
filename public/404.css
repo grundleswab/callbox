@@ -284,12 +284,4 @@ p {
   * {
     transition-duration: 0.001ms !important;
   }
-
-  .logo.is-glitching.is-bursting {
-    animation: none !important;
-  }
-
-  .logo-scan {
-    display: none;
-  }
 }
