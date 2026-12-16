@@ -481,7 +481,7 @@
     state.messageSending = Boolean(sending);
     if (els.messageSendBtn) {
       els.messageSendBtn.disabled = Boolean(sending);
-      els.messageSendBtn.textContent = sending && !endAfter ? 'Sending…' : 'Send message';
+      els.messageSendBtn.textContent = sending && !endAfter ? 'Sending…' : 'Send & Wait';
     }
     if (els.messageSendEndBtn) {
       els.messageSendEndBtn.disabled = Boolean(sending);
