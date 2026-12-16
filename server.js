@@ -96,6 +96,9 @@ function resolveConfigPath() {
 
 const CONFIG_PATH = resolveConfigPath();
 const CONFIG_DIR = path.dirname(CONFIG_PATH);
+const MESSAGES_PATH = path.join(CONFIG_DIR, 'messages.json');
+const MAX_MESSAGES = 100;
+const MESSAGE_MAX_CHARS = 140;
 
 function isValidKey(value) {
   return typeof value === 'string' && /^[a-f0-9]{32,}$/.test(value);
@@ -565,6 +568,8 @@ let room = null;
 /** @type {any[]} */
 const queue = [];
 const requestTimes = new Map();
+const messageTimes = new Map();
+let messages = loadMessages();
 
 const nowMs = () => Date.now();
 const later = (fn, ms) => {
@@ -741,12 +746,95 @@ function rateOk(ws, ip) {
   return true;
 }
 
+function cleanMessageText(value) {
+  if (typeof value !== 'string') return '';
+  const cleaned = value
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return Array.from(cleaned).slice(0, MESSAGE_MAX_CHARS).join('');
+}
+
+function loadMessages() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(MESSAGES_PATH, 'utf8'));
+    if (!Array.isArray(raw)) return [];
+    const list = [];
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue;
+      const name = cleanName(entry.name);
+      const text = cleanMessageText(entry.text);
+      if (!name || !text) continue;
+      const at =
+        typeof entry.at === 'string' && !Number.isNaN(Date.parse(entry.at))
+          ? entry.at
+          : new Date().toISOString();
+      const id =
+        typeof entry.id === 'string' && /^[a-f0-9]{6,32}$/.test(entry.id)
+          ? entry.id
+          : crypto.randomBytes(6).toString('hex');
+      const ip = typeof entry.ip === 'string' ? entry.ip.slice(0, 64) : '';
+      list.push({ id, name, text, at, ip });
+    }
+    return list.slice(-MAX_MESSAGES);
+  } catch {
+    return [];
+  }
+}
+
+function saveMessages() {
+  try {
+    fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(MESSAGES_PATH, JSON.stringify(messages, null, 2) + '\n', { mode: 0o600 });
+    try {
+      fs.chmodSync(MESSAGES_PATH, 0o600);
+    } catch {
+      /* best effort */
+    }
+  } catch (err) {
+    log('message save failed:', err.message);
+  }
+}
+
+function publicMessage(record) {
+  return {
+    id: record.id,
+    name: record.name,
+    text: record.text,
+    at: record.at,
+    ip: record.ip || ''
+  };
+}
+
+function messageRateOk(ws, ip) {
+  const now = nowMs();
+  if (ws.lastMessageAt && now - ws.lastMessageAt < 2000) return false;
+  const sharedAddress =
+    !ip || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  if (!sharedAddress) {
+    const recent = (messageTimes.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 10) return false;
+    recent.push(now);
+    messageTimes.set(ip, recent);
+  }
+  ws.lastMessageAt = now;
+  return true;
+}
+
 setInterval(() => {
   const cutoff = nowMs() - 10 * 60 * 1000;
   for (const [ip, times] of requestTimes) {
     const keep = times.filter((t) => t > cutoff);
     if (keep.length) requestTimes.set(ip, keep);
     else requestTimes.delete(ip);
+  }
+  for (const [ip, times] of messageTimes) {
+    const keep = times.filter((t) => t > cutoff);
+    if (keep.length) messageTimes.set(ip, keep);
+    else messageTimes.delete(ip);
   }
 }, 5 * 60 * 1000).unref();
 
@@ -779,7 +867,7 @@ function maybeRing() {
   request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
   runRingCommand(visitor.name);
   sendSnapshot();
-  log(`ringing: ${visitor.name} (${queue.length} more waiting)`);
+  log(`ringing: ${visitor.name} (${queue.length} more waiting) ip=${visitor.clientIp || 'unknown'}`);
 }
 
 function clearPending(reason, notifyHost = true) {
@@ -918,6 +1006,7 @@ function handleHello(ws, message) {
       publicUrl: cfg.publicUrl,
       available: cfg.acceptingCalls,
       trustedCallers: trustedCallersForHost(),
+      messages: messages.map(publicMessage),
       queue: queue.length,
       busy: Boolean(room)
     });
@@ -1068,8 +1157,52 @@ function handleVisitorMessage(ws, message) {
       queue.push(ws);
       send(ws, { type: 'queued', position: queue.length });
       sendSnapshot();
-      log(`request: ${ws.name} (queue ${queue.length})`);
+      log(`request: ${ws.name} (queue ${queue.length}) ip=${ws.clientIp || 'unknown'}`);
       maybeRing();
+      return;
+    }
+
+    case 'message': {
+      const text = cleanMessageText(message.text);
+      if (!text) {
+        send(ws, {
+          type: 'message-error',
+          code: 'message-required',
+          message: 'Write a short message first.'
+        });
+        return;
+      }
+      const name =
+        cleanName(message.name) || (ws.name && ws.name !== 'Guest' ? ws.name : '');
+      if (!name) {
+        send(ws, {
+          type: 'message-error',
+          code: 'message-name-required',
+          message: 'Please enter your name first.'
+        });
+        return;
+      }
+      if (!messageRateOk(ws, ws.clientIp || 'unknown')) {
+        send(ws, {
+          type: 'message-error',
+          code: 'message-rate-limited',
+          message: 'Too many messages. Wait a moment and try again.'
+        });
+        return;
+      }
+      const record = {
+        id: crypto.randomBytes(6).toString('hex'),
+        name,
+        text,
+        at: new Date().toISOString(),
+        ip: ws.clientIp || ''
+      };
+      messages.push(record);
+      if (messages.length > MAX_MESSAGES) messages = messages.slice(-MAX_MESSAGES);
+      saveMessages();
+      send(ws, { type: 'message-sent', id: record.id, at: record.at });
+      if (host) send(host, { type: 'message', message: publicMessage(record) });
+      log(`message received: ${name} ip=${record.ip || 'unknown'}`);
       return;
     }
 

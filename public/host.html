@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#060e16" />
     <title>Callbox — host</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/app.css?v=28" />
+    <link rel="stylesheet" href="/app.css?v=29" />
   </head>
   <body class="host-body">
     <main class="host-shell">
@@ -196,6 +196,17 @@
         </div>
       </section>
 
+      <section id="messagesView" class="host-messages" aria-labelledby="messagesTitle">
+        <div class="host-messages-head">
+          <h2 id="messagesTitle">Messages</h2>
+          <span id="messagesCount" class="host-messages-count">0 saved</span>
+        </div>
+        <p id="messagesEmpty" class="host-messages-empty">
+          No messages yet. Visitors can leave a text message after five seconds of ringing.
+        </p>
+        <div id="messagesList" class="host-messages-list"></div>
+      </section>
+
       <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
       <footer class="host-footer">
@@ -205,6 +216,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/host.js?v=22"></script>
+    <script src="/host.js?v=23"></script>
   </body>
 </html>

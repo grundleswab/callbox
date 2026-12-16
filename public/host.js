@@ -59,6 +59,9 @@
     fullBtn: $('#hostFullBtn'),
     playTap: $('#hostPlayTap'),
     toast: $('#toast'),
+    messagesCount: $('#messagesCount'),
+    messagesEmpty: $('#messagesEmpty'),
+    messagesList: $('#messagesList'),
     version: $('#version')
   };
 
@@ -87,7 +90,8 @@
     availabilityTimer: null,
     devices: { cameraId: '', micId: '' },
     micMeter: null,
-    micLabelText: 'Mic'
+    micLabelText: 'Mic',
+    messages: []
   };
 
   state.devices = loadDevicePrefs();
@@ -199,7 +203,9 @@
         state.trustedCallers = Array.isArray(message.trustedCallers)
           ? message.trustedCallers
           : [];
+        state.messages = Array.isArray(message.messages) ? message.messages.slice() : [];
         renderTrustedCallers();
+        renderMessages();
         applyConfig();
         applyAvailability();
         C.show(els.fatalView, false);
@@ -232,6 +238,18 @@
 
       case 'incoming':
         showIncoming(message);
+        break;
+
+      case 'message':
+        if (message.message && typeof message.message === 'object') {
+          state.messages.push(message.message);
+          if (state.messages.length > 100) state.messages = state.messages.slice(-100);
+          renderMessages();
+          C.toast(els.toast, `New message from ${message.message.name || 'Guest'}`, {
+            duration: 5000
+          });
+          C.notify('New message', `${message.message.name || 'Guest'}: ${message.message.text || ''}`);
+        }
         break;
 
       case 'incoming-cancelled':
@@ -992,6 +1010,48 @@
     if (state.pendingId) {
       hideIncoming();
       C.toast(els.toast, 'The call request was lost. Reconnecting…', { error: true });
+    }
+  }
+
+  function formatMessageTime(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value || '';
+    try {
+      return date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    } catch {
+      return date.toLocaleString();
+    }
+  }
+
+  function renderMessages() {
+    if (!els.messagesList) return;
+    const list = Array.isArray(state.messages) ? state.messages : [];
+    els.messagesList.textContent = '';
+    if (els.messagesCount) {
+      els.messagesCount.textContent = `${list.length} saved`;
+    }
+    if (els.messagesEmpty) C.show(els.messagesEmpty, list.length === 0);
+    for (const item of list) {
+      const card = document.createElement('article');
+      card.className = 'host-message';
+
+      const meta = document.createElement('div');
+      meta.className = 'host-message-meta';
+      const name = document.createElement('strong');
+      name.textContent = item.name || 'Guest';
+      const time = document.createElement('time');
+      time.dateTime = item.at || '';
+      time.textContent = formatMessageTime(item.at);
+      const ip = document.createElement('span');
+      ip.className = 'host-message-ip';
+      ip.textContent = item.ip ? `IP ${item.ip}` : 'IP unknown';
+      meta.append(name, time, ip);
+
+      const text = document.createElement('p');
+      text.className = 'host-message-text';
+      text.textContent = item.text || '';
+      card.append(meta, text);
+      els.messagesList.appendChild(card);
     }
   }
 

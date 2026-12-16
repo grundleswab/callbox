@@ -26,6 +26,13 @@
     waitingText: $('#waitingText'),
     waitingAvatar: $('#waitingAvatar'),
     queueLine: $('#queueLine'),
+    messageOption: $('#messageOption'),
+    messageOwner: $('#messageOwner'),
+    messageForm: $('#messageForm'),
+    messageInput: $('#messageInput'),
+    messageCount: $('#messageCount'),
+    messageSendBtn: $('#messageSendBtn'),
+    messageStatus: $('#messageStatus'),
     cancelBtn: $('#cancelBtn'),
     previewWrap: $('#previewWrap'),
     previewVideo: $('#previewVideo'),
@@ -69,7 +76,11 @@
     notice: null,
     noticeTimer: null,
     permissionBlocked: false,
-    remoteMeter: null
+    remoteMeter: null,
+    requestedName: '',
+    ringRevealTimer: null,
+    messageSending: false,
+    messageSent: false
   };
 
   window.__callbox = Object.assign(window.__callbox || {}, { role: 'visitor', visitor: state });
@@ -95,6 +106,8 @@
 
   els.requestBtn.addEventListener('click', requestCall);
   els.cancelBtn.addEventListener('click', cancelRequest);
+  els.messageForm.addEventListener('submit', sendMessage);
+  els.messageInput.addEventListener('input', updateMessageCount);
   els.retryPermissionBtn.addEventListener('click', retryPermission);
   els.continueWithoutBtn.addEventListener('click', continueWithoutMedia);
   els.hangupBtn.addEventListener('click', hangUp);
@@ -163,7 +176,6 @@
 
       case 'ringing':
         state.requesting = false;
-        state.ringing = true;
         state.priorityRinging = Boolean(message.priority);
         showWaiting(true);
         break;
@@ -182,6 +194,22 @@
 
       case 'timeout':
         endRequest('No answer', 'The host did not answer. Try again in a moment.');
+        break;
+
+      case 'message-sent':
+        state.messageSending = false;
+        state.messageSent = true;
+        els.messageSendBtn.disabled = true;
+        els.messageSendBtn.textContent = 'Sent';
+        C.show(els.messageForm, false);
+        setMessageStatus('Message sent.', false);
+        break;
+
+      case 'message-error':
+        state.messageSending = false;
+        els.messageSendBtn.disabled = false;
+        els.messageSendBtn.textContent = 'Send message';
+        setMessageStatus(message.message || 'Could not send message.', true);
         break;
 
       case 'cancelled':
@@ -218,6 +246,7 @@
     els.ownerName.textContent = ownerName;
     els.ownerNameInline.textContent = ownerName;
     els.ownerNameFine.textContent = ownerName;
+    if (els.messageOwner) els.messageOwner.textContent = ownerName;
     els.waitingAvatar.textContent = C.initial(ownerName);
     document.title = `${siteName} — request a video call`;
   }
@@ -327,6 +356,7 @@
     }
     const name = requireName();
     if (!name) return;
+    state.requestedName = name;
 
     hidePermissionHelp();
     state.requesting = true;
@@ -397,6 +427,7 @@
     }
     const name = requireName();
     if (!name) return;
+    state.requestedName = name;
 
     hidePermissionHelp();
     clearNotice();
@@ -428,7 +459,59 @@
     document.title = `${state.config.siteName} — request a video call`;
   }
 
+  function updateMessageCount() {
+    if (!els.messageCount || !els.messageInput) return;
+    els.messageCount.textContent = `${els.messageInput.value.length} / 140`;
+  }
+
+  function setMessageStatus(text, isError) {
+    if (!els.messageStatus) return;
+    els.messageStatus.textContent = text || '';
+    els.messageStatus.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function resetMessageOption() {
+    clearTimeout(state.ringRevealTimer);
+    state.ringRevealTimer = null;
+    state.messageSending = false;
+    state.messageSent = false;
+    if (els.messageOption) C.show(els.messageOption, false);
+    if (els.messageForm) C.show(els.messageForm, true);
+    if (els.messageInput) {
+      els.messageInput.value = '';
+      els.messageInput.disabled = false;
+    }
+    if (els.messageSendBtn) {
+      els.messageSendBtn.disabled = false;
+      els.messageSendBtn.textContent = 'Send message';
+    }
+    setMessageStatus('', false);
+    updateMessageCount();
+  }
+
+  function sendMessage(event) {
+    event.preventDefault();
+    if (state.messageSending || state.messageSent) return;
+    if (!state.rpc || !state.rpc.connected) {
+      setMessageStatus('Connection lost. Try again in a moment.', true);
+      return;
+    }
+    const text = els.messageInput.value.trim();
+    if (!text) {
+      setMessageStatus('Write a short message first.', true);
+      els.messageInput.focus();
+      return;
+    }
+    state.messageSending = true;
+    els.messageSendBtn.disabled = true;
+    els.messageSendBtn.textContent = 'Sending…';
+    setMessageStatus('', false);
+    const name = state.requestedName || els.nameInput.value.trim() || 'Guest';
+    state.rpc.send({ type: 'message', name, text });
+  }
+
   function showWaiting(ringing) {
+    const wasRinging = state.ringing;
     state.ringing = ringing;
     setView('waiting');
     const owner = state.config.ownerName;
@@ -447,10 +530,21 @@
       els.queueLine.hidden = true;
       els.queueLine.textContent = 'Ringing now…';
       document.title = `${state.priorityRinging ? 'Priority call' : 'Ringing'} — ${state.config.siteName}`;
+      if (!wasRinging) {
+        resetMessageOption();
+        clearTimeout(state.ringRevealTimer);
+        state.ringRevealTimer = setTimeout(() => {
+          state.ringRevealTimer = null;
+          if (state.view === 'waiting' && state.ringing && !state.inCall) {
+            C.show(els.messageOption, true);
+          }
+        }, 5000);
+      }
     } else {
       els.queueLine.hidden = false;
       updateQueue(1);
       document.title = `Waiting — ${state.config.siteName}`;
+      resetMessageOption();
     }
   }
 
@@ -760,6 +854,7 @@
 
   function setView(view) {
     state.view = view;
+    if (view !== 'waiting') resetMessageOption();
     if (view !== 'lobby') hidePermissionHelp();
     C.show(els.lobbyView, view === 'lobby');
     C.show(els.waitingView, view === 'waiting');

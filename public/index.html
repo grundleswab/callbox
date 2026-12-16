@@ -13,7 +13,7 @@
     <link rel="preload" href="/fonts/JetBrainsMono-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
     <script src="/theme.js?v=7"></script>
-    <link rel="stylesheet" href="/app.css?v=28" />
+    <link rel="stylesheet" href="/app.css?v=29" />
   </head>
   <body class="visitor-body">
     <main class="shell">
@@ -135,6 +135,21 @@
         <h2 id="waitingTitle">Waiting for {{OWNER_NAME}}</h2>
         <p id="waitingText" class="muted">Your request is in line. Keep this tab open.</p>
         <p id="queueLine" class="queue">Waiting for an answer…</p>
+        <div id="messageOption" class="message-option" hidden>
+          <div class="message-option-head">
+            <strong>Leave a message</strong>
+            <span>for <span id="messageOwner">{{OWNER_NAME}}</span></span>
+          </div>
+          <form id="messageForm" class="message-form">
+            <label class="message-label" for="messageInput">Message (140 characters max)</label>
+            <textarea id="messageInput" class="message-input" maxlength="140" rows="2" placeholder="Write a short message…"></textarea>
+            <div class="message-row">
+              <span id="messageCount" class="message-count">0 / 140</span>
+              <button id="messageSendBtn" class="btn btn-primary" type="submit">Send message</button>
+            </div>
+          </form>
+          <p id="messageStatus" class="message-status" role="status" aria-live="polite"></p>
+        </div>
         <button id="cancelBtn" class="btn btn-ghost" type="button">Cancel request</button>
       </section>
 
@@ -196,6 +211,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/visitor.js?v=25"></script>
+    <script src="/visitor.js?v=26"></script>
   </body>
 </html>
