@@ -12,8 +12,8 @@
     <link rel="preload" href="/fonts/JetBrainsMono-Medium.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/JetBrainsMono-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
-    <script src="/theme.js?v=4"></script>
-    <link rel="stylesheet" href="/app.css?v=25" />
+    <script src="/theme.js?v=5"></script>
+    <link rel="stylesheet" href="/app.css?v=26" />
   </head>
   <body class="visitor-body">
     <main class="shell">
@@ -29,9 +29,23 @@
           <p class="brand-line">A direct line to <span id="ownerName">{{OWNER_NAME}}</span></p>
         </div>
         <div class="header-tools">
-          <button id="themeToggle" class="theme-toggle" type="button" aria-label="Toggle light and dark theme">
-            <span id="themeLabel" class="theme-label">[MODE]</span>
-          </button>
+          <span class="theme-controls">
+            <button id="themeToggle" class="theme-toggle" type="button" aria-label="[LIGHT] — Switch to dark mode" title="Switch to dark mode">
+              <span id="themeLabel" class="theme-label">[LIGHT]</span>
+            </button>
+            <select id="themePreset" class="theme-preset" aria-label="Light mode preset" data-mode="light">
+                  <option value="gameboy-light" selected>Game Boy</option>
+                  <option value="amber-light">Amber Light</option>
+                  <option value="eink-light">E-Ink</option>
+                  <option value="oat-light">Oat Latte</option>
+                  <option value="teal-light">Terminal Teal</option>
+                  <option value="rose-light">Terminal Rose</option>
+                  <option value="ember-light">Ember</option>
+                  <option value="saffron-light">Saffron</option>
+                  <option value="cobalt-light">Cobalt</option>
+                  <option value="amethyst-light">Amethyst</option>
+            </select>
+          </span>
           <div class="brand-status" aria-live="polite">
             <span id="hostDot" class="dot"></span>
             <span id="hostStatus">Connecting…</span>

@@ -2,73 +2,143 @@
 'use strict';
 
 (() => {
-  const STORAGE_KEY = 'swab-theme';
+  const MODE_KEY = 'swab-theme';
+  const SCHEMES = [
+    { id: 'gameboy-light', mode: 'light', name: 'Game Boy' },
+    { id: 'amber-light', mode: 'light', name: 'Amber Light' },
+    { id: 'eink-light', mode: 'light', name: 'E-Ink' },
+    { id: 'oat-light', mode: 'light', name: 'Oat Latte' },
+    { id: 'teal-light', mode: 'light', name: 'Terminal Teal' },
+    { id: 'rose-light', mode: 'light', name: 'Terminal Rose' },
+    { id: 'ember-light', mode: 'light', name: 'Ember' },
+    { id: 'saffron-light', mode: 'light', name: 'Saffron' },
+    { id: 'cobalt-light', mode: 'light', name: 'Cobalt' },
+    { id: 'amethyst-light', mode: 'light', name: 'Amethyst' },
+    { id: 'amber-dark', mode: 'dark', name: 'Amber on Black' },
+    { id: 'dracula-dark', mode: 'dark', name: 'Dracula' },
+    { id: 'tokyo-night', mode: 'dark', name: 'Tokyo Night' },
+    { id: 'latte-mocha', mode: 'dark', name: 'Catppuccin Mocha' },
+    { id: 'solarized-dark', mode: 'dark', name: 'Solarized Dark' },
+    { id: 'gruvbox-dark', mode: 'dark', name: 'Gruvbox Dark' },
+    { id: 'everforest-dark', mode: 'dark', name: 'Everforest Dark' },
+    { id: 'nightfox-dark', mode: 'dark', name: 'Nightfox' },
+    { id: 'espresso-dark', mode: 'dark', name: 'Espresso' },
+    { id: 'xbox-dark', mode: 'dark', name: 'OG Xbox' }
+  ];
+  const SCHEME_BY_ID = new Map(SCHEMES.map((scheme) => [scheme.id, scheme]));
+  const DEFAULTS = { light: 'gameboy-light', dark: 'amber-dark' };
   const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
   const root = document.documentElement;
   const media = window.matchMedia('(prefers-color-scheme: light)');
 
-  const normalize = (value) => (value === 'light' || value === 'dark' ? value : '');
-  const queryTheme = () => normalize(new URLSearchParams(location.search).get('theme'));
+  const normalizeMode = (value) => (value === 'light' || value === 'dark' ? value : '');
+  const storageKeyFor = (mode) => `swab-theme-${mode}`;
 
-  const cookieTheme = () => {
-    const match = document.cookie.match(/(?:^|;\s*)swab-theme=(light|dark)(?:;|$)/);
-    return match ? match[1] : '';
+  const cookieValue = (name) => {
+    const prefix = `${name}=`;
+    for (const part of document.cookie.split(';')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) return trimmed.slice(prefix.length);
+    }
+    return '';
   };
 
-  const stored = () => {
+  const readCookieMode = () => normalizeMode(cookieValue(MODE_KEY));
+
+  const readStored = (key) => {
     try {
-      return normalize(localStorage.getItem(STORAGE_KEY));
+      return localStorage.getItem(key) || '';
     } catch {
       return '';
     }
   };
 
-  const writeCookie = (theme) => {
+  const writeCookie = (name, value) => {
     try {
       const host = location.hostname.toLowerCase();
       const domain =
         host === 'swab.party' || host.endsWith('.swab.party') ? '; Domain=.swab.party' : '';
       const secure = location.protocol === 'https:' ? '; Secure' : '';
-      document.cookie = `swab-theme=${theme}; Path=/; Max-Age=${COOKIE_MAX_AGE}; SameSite=Lax${domain}${secure}`;
+      document.cookie = `${name}=${value}; Path=/; Max-Age=${COOKIE_MAX_AGE}; SameSite=Lax${domain}${secure}`;
     } catch {
       /* ignore cookie failures */
     }
   };
 
-  const writeLocal = (theme) => {
+  const writeLocal = (key, value) => {
     try {
-      localStorage.setItem(STORAGE_KEY, theme);
+      localStorage.setItem(key, value);
     } catch {
       /* private mode */
     }
   };
 
-  const writeShared = (theme) => {
-    writeLocal(theme);
-    writeCookie(theme);
+  const validSchemeForMode = (id, mode) => {
+    const scheme = SCHEME_BY_ID.get(id);
+    return scheme && scheme.mode === mode ? scheme.id : '';
   };
 
-  const resolveTheme = () => {
-    const param = queryTheme();
-    if (param) return { theme: param, fromQuery: true };
-    const cookie = cookieTheme();
-    if (cookie) return { theme: cookie, fromQuery: false };
-    const local = stored();
-    if (local) return { theme: local, fromQuery: false, seed: true };
-    return { theme: media.matches ? 'light' : 'dark', fromQuery: false, seed: true };
+  const readSchemeForMode = (mode) => {
+    const fromCookie = validSchemeForMode(cookieValue(storageKeyFor(mode)), mode);
+    if (fromCookie) return fromCookie;
+    const fromLocal = validSchemeForMode(readStored(storageKeyFor(mode)), mode);
+    if (fromLocal) return fromLocal;
+    return DEFAULTS[mode];
   };
 
-  const initial = resolveTheme();
-  root.dataset.theme = initial.theme;
-  if (!initial.fromQuery) {
-    writeLocal(initial.theme);
-    if (initial.seed || !cookieTheme()) writeCookie(initial.theme);
+  const queryTheme = () => {
+    const param = new URLSearchParams(location.search).get('theme') || '';
+    if (normalizeMode(param)) return { mode: normalizeMode(param), scheme: '' };
+    const scheme = SCHEME_BY_ID.get(param);
+    if (scheme) return { mode: scheme.mode, scheme: scheme.id };
+    return { mode: '', scheme: '' };
+  };
+
+  const state = {
+    mode: 'dark',
+    schemes: { light: DEFAULTS.light, dark: DEFAULTS.dark }
+  };
+
+  function resolveInitial() {
+    const query = queryTheme();
+    const storedMode = normalizeMode(readStored(MODE_KEY));
+    const initial = {
+      mode: query.mode || readCookieMode() || storedMode || (media.matches ? 'light' : 'dark'),
+      schemes: { light: readSchemeForMode('light'), dark: readSchemeForMode('dark') },
+      fromQuery: Boolean(query.mode || query.scheme),
+      seed: false
+    };
+    if (query.scheme) {
+      const scheme = SCHEME_BY_ID.get(query.scheme);
+      if (scheme) initial.schemes[scheme.mode] = scheme.id;
+    }
+    if (!query.mode && !query.scheme) {
+      initial.seed = !cookieValue(MODE_KEY) && !storedMode;
+    }
+    return initial;
   }
+
+  function persistState() {
+    writeLocal(MODE_KEY, state.mode);
+    writeCookie(MODE_KEY, state.mode);
+    for (const mode of ['light', 'dark']) {
+      const id = state.schemes[mode];
+      writeLocal(storageKeyFor(mode), id);
+      writeCookie(storageKeyFor(mode), id);
+    }
+  }
+
+  const initial = resolveInitial();
+  state.mode = initial.mode;
+  state.schemes = initial.schemes;
+  root.dataset.theme = state.mode;
+  root.dataset.scheme = state.schemes[state.mode];
+  if (!initial.fromQuery) persistState();
 
   function updateButton() {
     const button = document.getElementById('themeToggle');
     if (!button) return;
-    const theme = root.dataset.theme === 'light' ? 'light' : 'dark';
+    const theme = state.mode === 'light' ? 'light' : 'dark';
     const label = document.getElementById('themeLabel');
     const visibleLabel = theme === 'light' ? '[LIGHT]' : '[DARK]';
     if (label) label.textContent = visibleLabel;
@@ -77,29 +147,80 @@
     button.dataset.theme = theme;
   }
 
-  function applyTheme(theme) {
-    root.dataset.theme = theme === 'light' ? 'light' : 'dark';
-    updateButton();
+  function updatePresetSelect() {
+    const select = document.getElementById('themePreset');
+    if (!select) return;
+    const mode = state.mode;
+    if (select.dataset.mode !== mode) {
+      select.innerHTML = '';
+      const fragment = document.createDocumentFragment();
+      for (const scheme of SCHEMES) {
+        if (scheme.mode !== mode) continue;
+        const option = document.createElement('option');
+        option.value = scheme.id;
+        option.textContent = scheme.name;
+        fragment.appendChild(option);
+      }
+      select.appendChild(fragment);
+      select.dataset.mode = mode;
+      select.setAttribute('aria-label', mode === 'light' ? 'Light mode preset' : 'Dark mode preset');
+    }
+    select.value = state.schemes[mode];
   }
 
-  function setTheme(theme, persist) {
-    applyTheme(theme);
-    if (persist) writeShared(root.dataset.theme);
+  function applyState() {
+    root.dataset.theme = state.mode;
+    root.dataset.scheme = state.schemes[state.mode];
+    updateButton();
+    updatePresetSelect();
+  }
+
+  function setMode(mode) {
+    if (!state.schemes[mode]) return;
+    state.mode = mode;
+    applyState();
+    persistState();
+  }
+
+  function setPreset(id) {
+    const scheme = SCHEME_BY_ID.get(id);
+    if (!scheme) return;
+    state.schemes[scheme.mode] = scheme.id;
+    state.mode = scheme.mode;
+    applyState();
+    persistState();
   }
 
   function syncFromShared() {
-    if (queryTheme()) return;
-    const theme = cookieTheme() || stored();
-    if (theme && root.dataset.theme !== theme) applyTheme(theme);
+    const query = queryTheme();
+    if (query.mode || query.scheme) return;
+    let changed = false;
+    const sharedMode = readCookieMode() || normalizeMode(readStored(MODE_KEY));
+    if (sharedMode && sharedMode !== state.mode) {
+      state.mode = sharedMode;
+      changed = true;
+    }
+    for (const mode of ['light', 'dark']) {
+      const id = readSchemeForMode(mode);
+      if (id && id !== state.schemes[mode]) {
+        state.schemes[mode] = id;
+        changed = true;
+      }
+    }
+    if (changed) applyState();
   }
 
   const onReady = () => {
-    updateButton();
+    applyState();
     const button = document.getElementById('themeToggle');
     if (button) {
       button.addEventListener('click', () => {
-        setTheme(root.dataset.theme === 'light' ? 'dark' : 'light', true);
+        setMode(state.mode === 'light' ? 'dark' : 'light');
       });
+    }
+    const select = document.getElementById('themePreset');
+    if (select) {
+      select.addEventListener('change', () => setPreset(select.value));
     }
   };
 
@@ -110,8 +231,9 @@
   }
 
   media.addEventListener('change', (event) => {
-    if (!queryTheme() && !cookieTheme() && !stored()) {
-      setTheme(event.matches ? 'light' : 'dark', false);
+    if (queryTheme().mode || queryTheme().scheme) return;
+    if (!cookieValue(MODE_KEY) && !readStored(MODE_KEY)) {
+      setMode(event.matches ? 'light' : 'dark');
     }
   });
 
@@ -121,8 +243,8 @@
   window.addEventListener('focus', syncFromShared);
   window.addEventListener('pageshow', syncFromShared);
   window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY || queryTheme()) return;
-    const theme = normalize(event.newValue);
-    if (theme) applyTheme(theme);
+    if (event.key === MODE_KEY || event.key === storageKeyFor('light') || event.key === storageKeyFor('dark')) {
+      syncFromShared();
+    }
   });
 })();
