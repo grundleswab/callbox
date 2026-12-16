@@ -3350,3 +3350,7 @@ html[data-theme="light"] body.visitor-body .lobby-status:has(.dot.online) .dot.o
   background: #2dd35a;
   box-shadow: 0 0 0 1px #083f16, 0 0 0 4px rgba(45, 211, 90, 0.24);
 }
+
+.host-callers {
+  margin-bottom: 14px;
+}

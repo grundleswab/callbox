@@ -71,6 +71,9 @@
     messagesCount: $('#messagesCount'),
     messagesEmpty: $('#messagesEmpty'),
     messagesList: $('#messagesList'),
+    callersCount: $('#callersCount'),
+    callersEmpty: $('#callersEmpty'),
+    callersList: $('#callersList'),
     version: $('#version')
   };
 
@@ -187,6 +190,34 @@
       setIpBlocked(ip, blockBtn.dataset.blocked !== 'true');
     }
   });
+  els.callersList.addEventListener('change', (event) => {
+    const input = event.target.closest('.host-caller-label-input');
+    if (!input) return;
+    const ip = input.dataset.callerIp || '';
+    if (!ip) return;
+    updateCallerLabel(ip, input.value);
+  });
+  els.callersList.addEventListener('click', (event) => {
+    const nameBtn = event.target.closest('.host-caller-name-btn');
+    if (nameBtn) {
+      const card = nameBtn.closest('.host-caller');
+      const row = card && card.querySelector('.host-caller-label-row');
+      const input = card && card.querySelector('.host-caller-label-input');
+      if (!row || !input) return;
+      const show = row.hidden;
+      row.hidden = !show;
+      nameBtn.setAttribute('aria-expanded', String(show));
+      nameBtn.textContent = show ? 'Done' : 'Name';
+      if (show) input.focus();
+      return;
+    }
+    const blockBtn = event.target.closest('.host-caller-block-btn');
+    if (blockBtn) {
+      const ip = blockBtn.dataset.callerIp || '';
+      if (!ip) return;
+      setIpBlocked(ip, blockBtn.dataset.blocked !== 'true');
+    }
+  });
   els.hostCallNameToggle.addEventListener('click', () => {
     toggleHostCallNameField();
   });
@@ -278,6 +309,7 @@
             : {};
         renderTrustedCallers();
         renderMessages();
+        renderCallers();
         updateCallerBlockButtons();
         applyConfig();
         applyAvailability();
@@ -328,6 +360,7 @@
           state.messages.push(message.message);
           if (state.messages.length > 100) state.messages = state.messages.slice(-100);
           renderMessages();
+          renderCallers();
           C.toast(els.toast, `New message from ${message.message.name || 'Guest'}`, {
             duration: 5000
           });
@@ -356,6 +389,7 @@
             renderIncomingCallerInfo();
           }
           renderMessages();
+          renderCallers();
         }
         break;
 
@@ -365,6 +399,7 @@
           entry.blocked = Boolean(message.blocked);
           state.callers[message.ip] = entry;
           renderMessages();
+          renderCallers();
           updateCallerBlockButtons();
         }
         break;
@@ -691,9 +726,22 @@
     state.pendingRings = Number.isFinite(Number(message.rings)) ? Number(message.rings) : 0;
     state.pendingCustomName = typeof message.customName === 'string' ? message.customName : '';
     if (state.pendingIp) {
-      const entry = state.callers[state.pendingIp] || { name: '', rings: 0 };
+      const entry =
+        state.callers[state.pendingIp] ||
+        { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
       if (state.pendingCustomName && !entry.name) entry.name = state.pendingCustomName;
       if (state.pendingRings) entry.rings = state.pendingRings;
+      if (typeof message.callerName === 'string' && message.callerName) {
+        entry.callerName = message.callerName;
+        if (!Array.isArray(entry.names)) entry.names = [];
+        entry.names = entry.names.filter((item) => item !== message.callerName);
+        entry.names.unshift(message.callerName);
+        entry.names = entry.names.slice(0, 20);
+      }
+      if (typeof message.lastCallAt === 'string' && message.lastCallAt) {
+        entry.lastCallAt = message.lastCallAt;
+      }
+      if (typeof message.blocked === 'boolean') entry.blocked = message.blocked;
       state.callers[state.pendingIp] = entry;
     }
 
@@ -706,6 +754,7 @@
         : 'is a trusted caller.'
       : 'is asking to talk';
     renderIncomingCallerInfo();
+    renderCallers();
     updateCallerBlockButtons();
     els.acceptError.hidden = true;
     restoreAcceptButtons();
@@ -817,10 +866,26 @@
     const callerRings = Number.isFinite(Number(caller.rings)) ? Number(caller.rings) : 0;
     state.callerIp = callerIp;
     if (callerIp) {
+      const prev =
+        state.callers[callerIp] ||
+        { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
       state.callers[callerIp] = {
-        name: typeof caller.customName === 'string' ? caller.customName : (state.callers[callerIp]?.name || ''),
-        rings: callerRings
+        ...prev,
+        name: typeof caller.customName === 'string' ? caller.customName : prev.name || '',
+        rings: callerRings,
+        blocked: typeof caller.blocked === 'boolean' ? caller.blocked : prev.blocked,
+        callerName:
+          typeof caller.callerName === 'string' && caller.callerName
+            ? caller.callerName
+            : prev.callerName || '',
+        names:
+          Array.isArray(caller.names) && caller.names.length ? caller.names.slice(0, 20) : prev.names || [],
+        lastCallAt:
+          typeof caller.lastCallAt === 'string' && caller.lastCallAt
+            ? caller.lastCallAt
+            : prev.lastCallAt || ''
       };
+      renderCallers();
     }
     els.hostCallIp.textContent = callerIp ? `IP ${callerIp}` : 'IP unknown';
     els.hostCallRings.textContent = `Called ${callerRings} ${callerRings === 1 ? 'time' : 'times'}`;
@@ -1171,6 +1236,98 @@
     }
   }
 
+  function renderCallers() {
+    if (!els.callersList) return;
+    const items = Object.entries(state.callers || {})
+      .map(([ip, entry]) => ({
+        ip,
+        name: entry && entry.name ? entry.name : '',
+        rings: entry && Number.isFinite(Number(entry.rings)) ? Number(entry.rings) : 0,
+        blocked: Boolean(entry && entry.blocked),
+        callerName: entry && entry.callerName ? entry.callerName : '',
+        names: entry && Array.isArray(entry.names) ? entry.names : [],
+        lastCallAt: entry && entry.lastCallAt ? entry.lastCallAt : ''
+      }))
+      .filter((item) => item.rings > 0 || item.callerName || item.name || item.blocked)
+      .sort(
+        (a, b) =>
+          b.rings - a.rings ||
+          String(b.lastCallAt).localeCompare(String(a.lastCallAt)) ||
+          a.ip.localeCompare(b.ip)
+      );
+    els.callersList.textContent = '';
+    if (els.callersCount) els.callersCount.textContent = `${items.length} tracked`;
+    if (els.callersEmpty) C.show(els.callersEmpty, items.length === 0);
+    for (const item of items) {
+      const knownNames = item.names.length ? item.names : item.callerName ? [item.callerName] : [];
+      const displayName = item.name || item.callerName || 'Guest';
+      const card = document.createElement('article');
+      card.className = 'host-message host-caller';
+
+      const meta = document.createElement('div');
+      meta.className = 'host-message-meta';
+      const name = document.createElement('strong');
+      name.textContent = displayName;
+      const time = document.createElement('time');
+      time.dateTime = item.lastCallAt || '';
+      time.textContent = item.lastCallAt ? `Last call ${formatMessageTime(item.lastCallAt)}` : 'No call time';
+      const ipEl = document.createElement('span');
+      ipEl.className = 'host-message-ip';
+      ipEl.textContent = `IP ${item.ip}`;
+      const calls = document.createElement('span');
+      calls.className = 'host-message-calls';
+      calls.textContent = `Called ${item.rings} ${item.rings === 1 ? 'time' : 'times'}`;
+      meta.append(name);
+      const showNames = knownNames.filter((value) => value !== displayName);
+      if (showNames.length) {
+        const namesEl = document.createElement('span');
+        namesEl.className = 'host-message-caller';
+        namesEl.textContent = showNames.join(', ');
+        meta.append(namesEl);
+      }
+      meta.append(time, ipEl, calls);
+
+      const actions = document.createElement('div');
+      actions.className = 'host-message-actions';
+      const inputId = `caller-label-${item.ip.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+      const nameToggle = document.createElement('button');
+      nameToggle.className = 'host-inline-btn host-caller-name-btn';
+      nameToggle.type = 'button';
+      nameToggle.textContent = 'Name';
+      nameToggle.setAttribute('aria-expanded', 'false');
+      nameToggle.setAttribute('aria-controls', inputId);
+      const blockBtn = document.createElement('button');
+      blockBtn.className = 'host-inline-btn host-inline-danger host-caller-block-btn';
+      blockBtn.type = 'button';
+      blockBtn.dataset.callerIp = item.ip;
+      blockBtn.dataset.blocked = String(item.blocked);
+      blockBtn.classList.toggle('is-blocked', item.blocked);
+      blockBtn.setAttribute('aria-pressed', String(item.blocked));
+      blockBtn.textContent = item.blocked ? 'Unblock IP' : 'Block IP';
+      actions.append(nameToggle, blockBtn);
+
+      const labelRow = document.createElement('div');
+      labelRow.className = 'host-message-label-row host-caller-label-row';
+      labelRow.hidden = true;
+      const labelText = document.createElement('label');
+      labelText.htmlFor = inputId;
+      labelText.textContent = 'Name this IP';
+      const labelInput = document.createElement('input');
+      labelInput.id = inputId;
+      labelInput.className = 'host-message-label-input host-caller-label-input';
+      labelInput.type = 'text';
+      labelInput.maxLength = 40;
+      labelInput.dataset.callerIp = item.ip;
+      labelInput.placeholder = item.callerName || 'Name this IP';
+      labelInput.autocomplete = 'off';
+      labelInput.value = item.name;
+      labelRow.append(labelText, labelInput);
+
+      card.append(meta, actions, labelRow);
+      els.callersList.appendChild(card);
+    }
+  }
+
   function clearMessages() {
     if (!state.rpc || !state.rpc.connected) {
       C.toast(els.toast, 'Still reconnecting to the server. Try again in a second.', { error: true });
@@ -1222,10 +1379,13 @@
 
   function setIpBlocked(ip, blocked) {
     if (!ip) return;
-    const entry = state.callers[ip] || { name: '', rings: 0, blocked: false };
+    const entry =
+      state.callers[ip] ||
+      { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
     entry.blocked = Boolean(blocked);
     state.callers[ip] = entry;
     renderMessages();
+    renderCallers();
     updateCallerBlockButtons();
     if (state.rpc && state.rpc.connected) {
       state.rpc.send({ type: 'caller-block', ip, blocked: Boolean(blocked) });
@@ -1238,7 +1398,10 @@
     return {
       name: entry && entry.name ? entry.name : '',
       rings: entry && Number.isFinite(Number(entry.rings)) ? Number(entry.rings) : 0,
-      blocked: Boolean(entry && entry.blocked)
+      blocked: Boolean(entry && entry.blocked),
+      callerName: entry && entry.callerName ? entry.callerName : '',
+      names: entry && Array.isArray(entry.names) ? entry.names : [],
+      lastCallAt: entry && entry.lastCallAt ? entry.lastCallAt : ''
     };
   }
 
@@ -1268,7 +1431,9 @@
   function updateCallerLabel(ip, rawName) {
     if (!ip) return;
     const name = String(rawName || '').trim().slice(0, 40);
-    const entry = state.callers[ip] || { name: '', rings: 0 };
+    const entry =
+      state.callers[ip] ||
+      { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
     entry.name = name;
     state.callers[ip] = entry;
     if (state.callerIp === ip && document.activeElement !== els.hostCallLabelInput) {
@@ -1279,6 +1444,7 @@
       renderIncomingCallerInfo();
     }
     renderMessages();
+    renderCallers();
     if (state.rpc && state.rpc.connected) {
       state.rpc.send({ type: 'caller-label', ip, name });
     }

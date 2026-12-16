@@ -843,7 +843,19 @@ function loadCallers() {
       const name = cleanName(value.name || '');
       const rings = clampInt(value.rings, 0, 0, 1000000);
       const blocked = Boolean(value.blocked);
-      if (name || rings || blocked) result[key] = { name, rings, blocked };
+      const callerName = cleanName(value.callerName || '');
+      const lastCallAt =
+        typeof value.lastCallAt === 'string' && !Number.isNaN(Date.parse(value.lastCallAt))
+          ? value.lastCallAt
+          : '';
+      const names = Array.isArray(value.names)
+        ? value.names.map((item) => cleanName(item)).filter(Boolean).slice(0, 20)
+        : callerName
+          ? [callerName]
+          : [];
+      if (name || rings || blocked || callerName || lastCallAt || names.length) {
+        result[key] = { name, rings, blocked, callerName, names, lastCallAt };
+      }
       if (Object.keys(result).length >= MAX_CALLERS) break;
     }
     return result;
@@ -866,10 +878,20 @@ function saveCallers() {
   }
 }
 
-function recordRing(ip) {
+function recordRing(ip, providedName) {
   const key = normalizeIpKey(ip);
-  const entry = callers[key] || { name: '', rings: 0, blocked: false };
+  const callerName = cleanName(providedName || '');
+  const entry =
+    callers[key] || { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
   entry.rings = Math.min(1000000, (entry.rings || 0) + 1);
+  if (callerName) {
+    entry.callerName = callerName;
+    if (!Array.isArray(entry.names)) entry.names = [];
+    entry.names = entry.names.filter((item) => item !== callerName);
+    entry.names.unshift(callerName);
+    entry.names = entry.names.slice(0, 20);
+  }
+  entry.lastCallAt = new Date().toISOString();
   callers[key] = entry;
   const keys = Object.keys(callers);
   if (keys.length > MAX_CALLERS) {
@@ -880,7 +902,9 @@ function recordRing(ip) {
     ip: key,
     customName: entry.name || '',
     rings: entry.rings,
-    blocked: Boolean(entry.blocked)
+    blocked: Boolean(entry.blocked),
+    callerName: entry.callerName || '',
+    lastCallAt: entry.lastCallAt || ''
   };
 }
 
@@ -891,7 +915,10 @@ function callerInfoFor(ip) {
     ip: key,
     customName: entry && entry.name ? entry.name : '',
     rings: entry && entry.rings ? entry.rings : 0,
-    blocked: Boolean(entry && entry.blocked)
+    blocked: Boolean(entry && entry.blocked),
+    callerName: entry && entry.callerName ? entry.callerName : '',
+    names: entry && Array.isArray(entry.names) ? entry.names : [],
+    lastCallAt: entry && entry.lastCallAt ? entry.lastCallAt : ''
   };
 }
 
@@ -926,7 +953,7 @@ function maybeRing() {
   if (!queue.length) return;
 
   const visitor = queue.shift();
-  const call = recordRing(visitor.clientIp);
+  const call = recordRing(visitor.clientIp, visitor.name);
   const request = {
     id: crypto.randomBytes(6).toString('hex'),
     visitor,
@@ -943,7 +970,9 @@ function maybeRing() {
     ip: call.ip,
     rings: call.rings,
     customName: call.customName,
-    blocked: call.blocked
+    blocked: call.blocked,
+    callerName: call.callerName,
+    lastCallAt: call.lastCallAt
   });
   send(visitor, { type: 'ringing' });
   request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -1093,7 +1122,14 @@ function handleHello(ws, message) {
       callers: Object.fromEntries(
         Object.entries(callers).map(([ip, entry]) => [
           ip,
-          { name: entry.name || '', rings: entry.rings || 0, blocked: Boolean(entry.blocked) }
+          {
+            name: entry.name || '',
+            rings: entry.rings || 0,
+            blocked: Boolean(entry.blocked),
+            callerName: entry.callerName || '',
+            names: Array.isArray(entry.names) ? entry.names : [],
+            lastCallAt: entry.lastCallAt || ''
+          }
         ])
       ),
       queue: queue.length,
@@ -1205,7 +1241,7 @@ function handleVisitorMessage(ws, message) {
             trustedName: trusted.name
           };
           pending = request;
-          const call = recordRing(ws.clientIp);
+          const call = recordRing(ws.clientIp, ws.name);
           send(host, {
             type: 'incoming',
             id,
@@ -1218,7 +1254,9 @@ function handleVisitorMessage(ws, message) {
             ip: call.ip,
             rings: call.rings,
             customName: call.customName,
-            blocked: call.blocked
+            blocked: call.blocked,
+            callerName: call.callerName,
+            lastCallAt: call.lastCallAt
           });
           send(ws, { type: 'ringing', priority: true });
           request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -1242,7 +1280,7 @@ function handleVisitorMessage(ws, message) {
           trustedName: trusted.name
         };
         pending = request;
-        recordRing(ws.clientIp);
+        recordRing(ws.clientIp, ws.name);
         runRingCommand(ws.name);
         startRoom(host);
         return;
@@ -1374,7 +1412,7 @@ function handleHostMessage(ws, message) {
     case 'caller-label': {
       const ip = normalizeIpKey(message.ip);
       const name = cleanName(message.name || '');
-      const entry = callers[ip] || { name: '', rings: 0, blocked: false };
+      const entry = callers[ip] || { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
       entry.name = name;
       callers[ip] = entry;
       saveCallers();
@@ -1392,7 +1430,7 @@ function handleHostMessage(ws, message) {
     case 'caller-block': {
       const ip = normalizeIpKey(message.ip);
       const blocked = Boolean(message.blocked);
-      const entry = callers[ip] || { name: '', rings: 0, blocked: false };
+      const entry = callers[ip] || { name: '', rings: 0, blocked: false, callerName: '', names: [], lastCallAt: '' };
       entry.blocked = blocked;
       callers[ip] = entry;
       saveCallers();
