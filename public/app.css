@@ -1502,15 +1502,49 @@ body.visitor-body .brand-home:focus-visible {
 }
 
 body.visitor-body .brand-mark {
+  position: relative;
   display: inline-block;
   width: 42px;
   height: 37px;
   flex: none;
   border-radius: 0;
-  background-color: var(--logo);
   box-shadow: none;
-  -webkit-mask: url("/logo-mark.webp") center / contain no-repeat;
-  mask: url("/logo-mark.webp") center / contain no-repeat;
+}
+
+body.visitor-body .brand-mark::before,
+body.visitor-body .brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--logo);
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+body.visitor-body .brand-mark::before {
+  -webkit-mask-image: url("/logo-mark.webp");
+  mask-image: url("/logo-mark.webp");
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+body.visitor-body .brand-mark::after {
+  -webkit-mask-image: url("/logo-mark-wink.webp");
+  mask-image: url("/logo-mark-wink.webp");
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+body.visitor-body .brand-mark.is-winking::before {
+  opacity: 0;
+}
+
+body.visitor-body .brand-mark.is-winking::after {
+  opacity: 1;
 }
 
 body.visitor-body .brand-copy {

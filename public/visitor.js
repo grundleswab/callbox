@@ -796,3 +796,33 @@
     }
   }
 })();
+
+/* Periodically wink the Callbox logo with the speaker icon (same timing as swab.party) */
+(() => {
+  const mark = document.querySelector('.brand-mark');
+  if (!mark) return;
+
+  const CYCLE_MS = 12000;
+  const FIRST_WINK_MS = 2000;
+  const WINK_DURATION_MS = 650;
+
+  let nextWinkAt = performance.now() + FIRST_WINK_MS;
+  let winkTimer = null;
+
+  function tick() {
+    const now = performance.now();
+    if (now >= nextWinkAt) {
+      mark.classList.add('is-winking');
+      window.clearTimeout(winkTimer);
+      winkTimer = window.setTimeout(() => {
+        mark.classList.remove('is-winking');
+      }, WINK_DURATION_MS);
+      nextWinkAt += CYCLE_MS;
+      while (nextWinkAt <= now) nextWinkAt += CYCLE_MS;
+    }
+    const delay = Math.max(16, Math.ceil(nextWinkAt - performance.now()));
+    window.setTimeout(tick, delay);
+  }
+
+  tick();
+})();
