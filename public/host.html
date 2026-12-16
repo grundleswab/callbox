@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#060e16" />
     <title>Callbox — host</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/app.css?v=30" />
+    <link rel="stylesheet" href="/app.css?v=32" />
   </head>
   <body class="host-body">
     <main class="host-shell">
@@ -165,6 +165,15 @@
             <span id="hostCallState" class="call-state">Connecting…</span>
           </div>
 
+          <div class="host-call-caller" id="hostCallCaller">
+            <span class="host-call-ip" id="hostCallIp">IP —</span>
+            <label class="host-call-label" for="hostCallLabelInput">
+              <span>Name</span>
+              <input id="hostCallLabelInput" type="text" maxlength="40" placeholder="Name this IP" autocomplete="off" disabled />
+            </label>
+            <span class="host-call-rings" id="hostCallRings">Rang 0 times</span>
+          </div>
+
           <video id="hostSelfVideo" class="self" autoplay muted playsinline hidden></video>
 
           <div class="call-controls">
@@ -199,7 +208,10 @@
       <section id="messagesView" class="host-messages" aria-labelledby="messagesTitle">
         <div class="host-messages-head">
           <h2 id="messagesTitle">Messages</h2>
-          <span id="messagesCount" class="host-messages-count">0 saved</span>
+          <div class="host-messages-actions">
+            <span id="messagesCount" class="host-messages-count">0 saved</span>
+            <button id="messagesClearBtn" class="btn btn-ghost btn-small" type="button">Clear messages</button>
+          </div>
         </div>
         <p id="messagesEmpty" class="host-messages-empty">
           No messages yet. Visitors can leave a text message after five seconds of ringing.
@@ -216,6 +228,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/host.js?v=23"></script>
+    <script src="/host.js?v=24"></script>
   </body>
 </html>

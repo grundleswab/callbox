@@ -32,6 +32,7 @@
     messageInput: $('#messageInput'),
     messageCount: $('#messageCount'),
     messageSendBtn: $('#messageSendBtn'),
+    messageSendEndBtn: $('#messageSendEndBtn'),
     messageStatus: $('#messageStatus'),
     cancelBtn: $('#cancelBtn'),
     previewWrap: $('#previewWrap'),
@@ -80,7 +81,8 @@
     requestedName: '',
     ringRevealTimer: null,
     messageSending: false,
-    messageSent: false
+    messageSent: false,
+    endAfterMessage: false
   };
 
   window.__callbox = Object.assign(window.__callbox || {}, { role: 'visitor', visitor: state });
@@ -107,6 +109,7 @@
   els.requestBtn.addEventListener('click', requestCall);
   els.cancelBtn.addEventListener('click', cancelRequest);
   els.messageForm.addEventListener('submit', sendMessage);
+  els.messageSendEndBtn.addEventListener('click', (event) => sendMessage(event, true));
   els.messageInput.addEventListener('input', updateMessageCount);
   els.retryPermissionBtn.addEventListener('click', retryPermission);
   els.continueWithoutBtn.addEventListener('click', continueWithoutMedia);
@@ -198,17 +201,21 @@
 
       case 'message-sent':
         state.messageSending = false;
+        if (state.endAfterMessage) {
+          state.endAfterMessage = false;
+          endWaitingAfterMessage();
+          break;
+        }
         state.messageSent = true;
-        els.messageSendBtn.disabled = true;
-        els.messageSendBtn.textContent = 'Sent';
+        setMessageSending(false, false);
         C.show(els.messageForm, false);
         setMessageStatus('Message sent.', false);
         break;
 
       case 'message-error':
         state.messageSending = false;
-        els.messageSendBtn.disabled = false;
-        els.messageSendBtn.textContent = 'Send message';
+        state.endAfterMessage = false;
+        setMessageSending(false, false);
         setMessageStatus(message.message || 'Could not send message.', true);
         break;
 
@@ -470,26 +477,36 @@
     els.messageStatus.classList.toggle('is-error', Boolean(isError));
   }
 
+  function setMessageSending(sending, endAfter) {
+    state.messageSending = Boolean(sending);
+    if (els.messageSendBtn) {
+      els.messageSendBtn.disabled = Boolean(sending);
+      els.messageSendBtn.textContent = sending && !endAfter ? 'Sending…' : 'Send message';
+    }
+    if (els.messageSendEndBtn) {
+      els.messageSendEndBtn.disabled = Boolean(sending);
+      els.messageSendEndBtn.textContent = sending && endAfter ? 'Sending…' : 'Send & end call';
+    }
+  }
+
   function resetMessageOption() {
     clearTimeout(state.ringRevealTimer);
     state.ringRevealTimer = null;
     state.messageSending = false;
     state.messageSent = false;
+    state.endAfterMessage = false;
     if (els.messageOption) C.show(els.messageOption, false);
     if (els.messageForm) C.show(els.messageForm, true);
     if (els.messageInput) {
       els.messageInput.value = '';
       els.messageInput.disabled = false;
     }
-    if (els.messageSendBtn) {
-      els.messageSendBtn.disabled = false;
-      els.messageSendBtn.textContent = 'Send message';
-    }
+    setMessageSending(false, false);
     setMessageStatus('', false);
     updateMessageCount();
   }
 
-  function sendMessage(event) {
+  function sendMessage(event, endAfter = false) {
     event.preventDefault();
     if (state.messageSending || state.messageSent) return;
     if (!state.rpc || !state.rpc.connected) {
@@ -502,12 +519,25 @@
       els.messageInput.focus();
       return;
     }
-    state.messageSending = true;
-    els.messageSendBtn.disabled = true;
-    els.messageSendBtn.textContent = 'Sending…';
+    state.endAfterMessage = Boolean(endAfter);
+    setMessageSending(true, Boolean(endAfter));
     setMessageStatus('', false);
     const name = state.requestedName || els.nameInput.value.trim() || 'Guest';
     state.rpc.send({ type: 'message', name, text });
+  }
+
+  function endWaitingAfterMessage() {
+    if (state.rpc) state.rpc.send({ type: 'cancel' });
+    state.requesting = false;
+    state.ringing = false;
+    state.priorityRinging = false;
+    cleanupMedia();
+    hidePermissionHelp();
+    setView('lobby');
+    setNotice('Message sent. Call ended.');
+    C.toast(els.toast, 'Message sent. Call ended.');
+    document.title = `${state.config.siteName} — request a video call`;
+    updateRequestButton();
   }
 
   function showWaiting(ringing) {

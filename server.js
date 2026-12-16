@@ -97,7 +97,9 @@ function resolveConfigPath() {
 const CONFIG_PATH = resolveConfigPath();
 const CONFIG_DIR = path.dirname(CONFIG_PATH);
 const MESSAGES_PATH = path.join(CONFIG_DIR, 'messages.json');
+const CALLERS_PATH = path.join(CONFIG_DIR, 'callers.json');
 const MAX_MESSAGES = 100;
+const MAX_CALLERS = 500;
 const MESSAGE_MAX_CHARS = 140;
 
 function isValidKey(value) {
@@ -570,6 +572,7 @@ const queue = [];
 const requestTimes = new Map();
 const messageTimes = new Map();
 let messages = loadMessages();
+let callers = loadCallers();
 
 const nowMs = () => Date.now();
 const later = (fn, ms) => {
@@ -824,6 +827,67 @@ function messageRateOk(ws, ip) {
   return true;
 }
 
+function normalizeIpKey(value) {
+  const ip = String(value || 'unknown').trim().slice(0, 64);
+  return ip || 'unknown';
+}
+
+function loadCallers() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(CALLERS_PATH, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const result = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (typeof key !== 'string' || !key || key.length > 64) continue;
+      if (!value || typeof value !== 'object') continue;
+      const name = cleanName(value.name || '');
+      const rings = clampInt(value.rings, 0, 0, 1000000);
+      if (name || rings) result[key] = { name, rings };
+      if (Object.keys(result).length >= MAX_CALLERS) break;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function saveCallers() {
+  try {
+    fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(CALLERS_PATH, JSON.stringify(callers, null, 2) + '\n', { mode: 0o600 });
+    try {
+      fs.chmodSync(CALLERS_PATH, 0o600);
+    } catch {
+      /* best effort */
+    }
+  } catch (err) {
+    log('caller save failed:', err.message);
+  }
+}
+
+function recordRing(ip) {
+  const key = normalizeIpKey(ip);
+  const entry = callers[key] || { name: '', rings: 0 };
+  entry.rings = Math.min(1000000, (entry.rings || 0) + 1);
+  callers[key] = entry;
+  const keys = Object.keys(callers);
+  if (keys.length > MAX_CALLERS) {
+    delete callers[keys[0]];
+  }
+  saveCallers();
+  return { ip: key, customName: entry.name || '', rings: entry.rings };
+}
+
+function callerInfoFor(ip) {
+  const key = normalizeIpKey(ip);
+  const entry = callers[key];
+  return {
+    ip: key,
+    customName: entry && entry.name ? entry.name : '',
+    rings: entry && entry.rings ? entry.rings : 0
+  };
+}
+
 setInterval(() => {
   const cutoff = nowMs() - 10 * 60 * 1000;
   for (const [ip, times] of requestTimes) {
@@ -849,6 +913,7 @@ function maybeRing() {
   if (!queue.length) return;
 
   const visitor = queue.shift();
+  const call = recordRing(visitor.clientIp);
   const request = {
     id: crypto.randomBytes(6).toString('hex'),
     visitor,
@@ -861,7 +926,10 @@ function maybeRing() {
     type: 'incoming',
     id: request.id,
     name: visitor.name,
-    queue: queue.length
+    queue: queue.length,
+    ip: call.ip,
+    rings: call.rings,
+    customName: call.customName
   });
   send(visitor, { type: 'ringing' });
   request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -950,6 +1018,7 @@ function startRoom(hostSocket) {
     type: 'call-start',
     role: 'host',
     peerName: visitor.name,
+    caller: callerInfoFor(visitor.clientIp),
     ...callMeta
   });
 
@@ -1106,6 +1175,7 @@ function handleVisitorMessage(ws, message) {
             trustedName: trusted.name
           };
           pending = request;
+          const call = recordRing(ws.clientIp);
           send(host, {
             type: 'incoming',
             id,
@@ -1114,7 +1184,10 @@ function handleVisitorMessage(ws, message) {
             priority: true,
             autoAnswer: false,
             busy: true,
-            mediaMode: trusted.mode
+            mediaMode: trusted.mode,
+            ip: call.ip,
+            rings: call.rings,
+            customName: call.customName
           });
           send(ws, { type: 'ringing', priority: true });
           request.timer = later(() => expirePending(request), cfg.requestTimeoutSec * 1000);
@@ -1138,6 +1211,7 @@ function handleVisitorMessage(ws, message) {
           trustedName: trusted.name
         };
         pending = request;
+        recordRing(ws.clientIp);
         runRingCommand(ws.name);
         startRoom(host);
         return;
@@ -1241,6 +1315,26 @@ function handleHostMessage(ws, message) {
   switch (message.type) {
     case 'trusted-list': {
       send(ws, { type: 'trusted-list', trustedCallers: trustedCallersForHost() });
+      return;
+    }
+
+    case 'clear-messages': {
+      messages = [];
+      saveMessages();
+      send(ws, { type: 'messages-cleared' });
+      log('messages cleared by host');
+      return;
+    }
+
+    case 'caller-label': {
+      const ip = normalizeIpKey(message.ip);
+      const name = cleanName(message.name || '');
+      const entry = callers[ip] || { name: '', rings: 0 };
+      entry.name = name;
+      callers[ip] = entry;
+      saveCallers();
+      send(ws, { type: 'caller-label-updated', ip, customName: name });
+      log(`caller label updated: ip=${ip} name=${name || '(cleared)'}`);
       return;
     }
 

@@ -3033,9 +3033,16 @@ body.visitor-body .message-row {
   gap: 6px;
 }
 
+body.visitor-body .message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
 body.visitor-body .message-row .btn {
   margin: 0;
-  min-width: 190px;
+  min-width: 0;
 }
 
 body.visitor-body .message-count {
@@ -3053,4 +3060,101 @@ body.visitor-body .message-status {
 
 body.visitor-body .message-status.is-error {
   color: var(--danger);
+}
+
+
+/* Host caller identity during call */
+.host-call-caller {
+  position: absolute;
+  top: 74px;
+  left: clamp(16px, 3vw, 30px);
+  right: clamp(16px, 3vw, 30px);
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(6, 14, 22, 0.8);
+  color: var(--muted);
+  font-size: 0.74rem;
+  backdrop-filter: blur(6px);
+}
+
+.host-call-ip {
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.host-call-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.host-call-label input {
+  width: 140px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.host-call-label input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.host-call-rings {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.host-messages-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.host-messages-actions .btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+}
+
+.host-messages-actions .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  .host-call-caller {
+    top: 88px;
+    gap: 6px 10px;
+    padding: 7px 9px;
+    font-size: 0.68rem;
+  }
+
+  .host-call-label input {
+    width: 118px;
+  }
+
+  .host-call-rings {
+    margin-left: 0;
+  }
 }

@@ -13,7 +13,7 @@
     <link rel="preload" href="/fonts/JetBrainsMono-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/JetBrainsMono-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
     <script src="/theme.js?v=7"></script>
-    <link rel="stylesheet" href="/app.css?v=30" />
+    <link rel="stylesheet" href="/app.css?v=32" />
   </head>
   <body class="visitor-body">
     <main class="shell">
@@ -145,7 +145,10 @@
             <textarea id="messageInput" class="message-input" maxlength="140" rows="2" placeholder="Write a short message…"></textarea>
             <div class="message-row">
               <span id="messageCount" class="message-count">0 / 140</span>
-              <button id="messageSendBtn" class="btn btn-primary" type="submit">Send message</button>
+              <div class="message-actions">
+                <button id="messageSendBtn" class="btn btn-ghost" type="submit">Send message</button>
+                <button id="messageSendEndBtn" class="btn btn-primary" type="button">Send &amp; end call</button>
+              </div>
             </div>
           </form>
           <p id="messageStatus" class="message-status" role="status" aria-live="polite"></p>
@@ -211,6 +214,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/visitor.js?v=26"></script>
+    <script src="/visitor.js?v=27"></script>
   </body>
 </html>

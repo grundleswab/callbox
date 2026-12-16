@@ -58,7 +58,11 @@
     hangupBtn: $('#hostHangupBtn'),
     fullBtn: $('#hostFullBtn'),
     playTap: $('#hostPlayTap'),
+    hostCallIp: $('#hostCallIp'),
+    hostCallLabelInput: $('#hostCallLabelInput'),
+    hostCallRings: $('#hostCallRings'),
     toast: $('#toast'),
+    messagesClearBtn: $('#messagesClearBtn'),
     messagesCount: $('#messagesCount'),
     messagesEmpty: $('#messagesEmpty'),
     messagesList: $('#messagesList'),
@@ -91,7 +95,9 @@
     devices: { cameraId: '', micId: '' },
     micMeter: null,
     micLabelText: 'Mic',
-    messages: []
+    messages: [],
+    callerIp: '',
+    callerLabelTimer: null
   };
 
   state.devices = loadDevicePrefs();
@@ -143,6 +149,24 @@
     );
   });
   els.playTap.addEventListener('click', () => C.playRemote(els.remoteVideo, els.playTap));
+  els.messagesClearBtn.addEventListener('click', clearMessages);
+  els.hostCallLabelInput.addEventListener('input', () => {
+    clearTimeout(state.callerLabelTimer);
+    state.callerLabelTimer = setTimeout(() => {
+      if (!state.callerIp || !state.rpc || !state.rpc.connected) return;
+      state.rpc.send({
+        type: 'caller-label',
+        ip: state.callerIp,
+        name: els.hostCallLabelInput.value.slice(0, 40)
+      });
+    }, 350);
+  });
+  els.hostCallLabelInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      els.hostCallLabelInput.blur();
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !state.rpc) return;
@@ -249,6 +273,18 @@
             duration: 5000
           });
           C.notify('New message', `${message.message.name || 'Guest'}: ${message.message.text || ''}`);
+        }
+        break;
+
+      case 'messages-cleared':
+        state.messages = [];
+        renderMessages();
+        C.toast(els.toast, 'Messages cleared.', { duration: 3000 });
+        break;
+
+      case 'caller-label-updated':
+        if (state.callerIp && message.ip === state.callerIp && document.activeElement !== els.hostCallLabelInput) {
+          els.hostCallLabelInput.value = message.customName || '';
         }
         break;
 
@@ -679,6 +715,14 @@
     C.keepScreenAwake();
 
     const peerName = message.peerName || 'Guest';
+    const caller = message.caller && typeof message.caller === 'object' ? message.caller : {};
+    const callerIp = typeof caller.ip === 'string' ? caller.ip : '';
+    const callerRings = Number.isFinite(Number(caller.rings)) ? Number(caller.rings) : 0;
+    state.callerIp = callerIp;
+    els.hostCallIp.textContent = callerIp ? `IP ${callerIp}` : 'IP unknown';
+    els.hostCallRings.textContent = `Rang ${callerRings} ${callerRings === 1 ? 'time' : 'times'}`;
+    els.hostCallLabelInput.value = typeof caller.customName === 'string' ? caller.customName : '';
+    els.hostCallLabelInput.disabled = !callerIp;
     els.callPeer.textContent = priority ? `${peerName} · Priority` : peerName;
     els.remoteInitial.textContent = C.initial(peerName);
     els.callTimer.textContent = '00:00';
@@ -928,6 +972,13 @@
   }
 
   function cleanupCall() {
+    clearTimeout(state.callerLabelTimer);
+    state.callerLabelTimer = null;
+    state.callerIp = '';
+    if (els.hostCallLabelInput) {
+      els.hostCallLabelInput.disabled = true;
+      els.hostCallLabelInput.value = '';
+    }
     clearInterval(state.timer);
     state.timer = null;
     clearTimeout(state.finishTimer);
@@ -1013,6 +1064,15 @@
     }
   }
 
+  function clearMessages() {
+    if (!state.rpc || !state.rpc.connected) {
+      C.toast(els.toast, 'Still reconnecting to the server. Try again in a second.', { error: true });
+      return;
+    }
+    if (!state.messages.length) return;
+    state.rpc.send({ type: 'clear-messages' });
+  }
+
   function formatMessageTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value || '';
@@ -1031,6 +1091,7 @@
       els.messagesCount.textContent = `${list.length} saved`;
     }
     if (els.messagesEmpty) C.show(els.messagesEmpty, list.length === 0);
+    if (els.messagesClearBtn) els.messagesClearBtn.disabled = list.length === 0;
     for (const item of list) {
       const card = document.createElement('article');
       card.className = 'host-message';
