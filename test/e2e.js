@@ -651,15 +651,18 @@ async function main() {
     await visitorPage.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
     await sleep(300);
     const mobileStatus = await visitorPage.evaluate(() => {
-      const text = document.querySelector('#hostStatus');
-      const pill = text.closest('.brand-status');
+      const pill = document.querySelector('.lobby-status');
+      const status = pill.querySelector('.host-status');
       const style = getComputedStyle(pill);
       const rect = pill.getBoundingClientRect();
       return {
         display: style.display,
         width: rect.width,
         height: rect.height,
-        text: text.textContent.trim()
+        text: status.textContent.trim(),
+        headerStatusDisplay: getComputedStyle(
+          document.querySelector('.header-tools .brand-status')
+        ).display
       };
     });
     assert.notEqual(mobileStatus.display, 'none', 'mobile shows host availability status');
@@ -668,6 +671,11 @@ async function main() {
       'mobile availability pill has a visible box'
     );
     assert.match(mobileStatus.text, /Available now/, 'mobile shows Available now');
+    assert.equal(
+      mobileStatus.headerStatusDisplay,
+      'none',
+      'mobile header leaves availability status to the lobby card'
+    );
     fs.writeFileSync(
       path.join(TMP_DIR, 'visitor-mobile.png'),
       await visitorPage.screenshot()
