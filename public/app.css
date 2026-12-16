@@ -3334,3 +3334,19 @@ body.visitor-body .lobby-status {
     letter-spacing: 0.03em;
   }
 }
+
+
+/* Brighter online indicator in light mode */
+html[data-theme="light"] body.visitor-body .brand-status:has(.dot.online),
+html[data-theme="light"] body.visitor-body .lobby-status:has(.dot.online) {
+  border-color: #52e06d;
+  background: #08160c;
+  color: #a8ff9c;
+  box-shadow: 0 0 0 2px rgba(82, 224, 109, 0.18), 0 0 12px rgba(82, 224, 109, 0.35);
+}
+
+html[data-theme="light"] body.visitor-body .brand-status:has(.dot.online) .dot.online,
+html[data-theme="light"] body.visitor-body .lobby-status:has(.dot.online) .dot.online {
+  background: #a8ff9c;
+  box-shadow: 0 0 0 3px rgba(82, 224, 109, 0.24);
+}
