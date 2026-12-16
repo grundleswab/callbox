@@ -3336,17 +3336,17 @@ body.visitor-body .lobby-status {
 }
 
 
-/* Brighter online indicator in light mode */
+/* Clear but restrained online indicator in light mode */
 html[data-theme="light"] body.visitor-body .brand-status:has(.dot.online),
 html[data-theme="light"] body.visitor-body .lobby-status:has(.dot.online) {
-  border-color: #52e06d;
-  background: #08160c;
-  color: #a8ff9c;
-  box-shadow: 0 0 0 2px rgba(82, 224, 109, 0.18), 0 0 12px rgba(82, 224, 109, 0.35);
+  border-color: #1f7a3b;
+  background: rgba(70, 214, 110, 0.25);
+  color: #083f16;
+  box-shadow: 0 0 0 2px rgba(70, 214, 110, 0.12);
 }
 
 html[data-theme="light"] body.visitor-body .brand-status:has(.dot.online) .dot.online,
 html[data-theme="light"] body.visitor-body .lobby-status:has(.dot.online) .dot.online {
-  background: #a8ff9c;
-  box-shadow: 0 0 0 3px rgba(82, 224, 109, 0.24);
+  background: #2dd35a;
+  box-shadow: 0 0 0 1px #083f16, 0 0 0 4px rgba(45, 211, 90, 0.24);
 }
