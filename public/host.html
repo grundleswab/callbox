@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#060e16" />
     <title>Callbox — host</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/app.css?v=32" />
+    <link rel="stylesheet" href="/app.css?v=33" />
   </head>
   <body class="host-body">
     <main class="host-shell">
@@ -139,6 +139,7 @@
           <p id="incomingEyebrow" class="eyebrow">Incoming call</p>
           <h2 id="callerName">Guest</h2>
           <p id="incomingMeta" class="muted">is asking to talk</p>
+          <p id="incomingCallerInfo" class="incoming-caller-info" hidden></p>
           <div class="modal-actions">
             <button id="declineBtn" class="btn btn-ghost btn-xl" type="button">Decline</button>
             <button id="acceptBtn" class="btn btn-primary btn-xl" type="button">Accept</button>
@@ -228,6 +229,6 @@
     </main>
 
     <script src="/call.js?v=22"></script>
-    <script src="/host.js?v=24"></script>
+    <script src="/host.js?v=25"></script>
   </body>
 </html>

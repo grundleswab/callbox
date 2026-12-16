@@ -1076,6 +1076,12 @@ function handleHello(ws, message) {
       available: cfg.acceptingCalls,
       trustedCallers: trustedCallersForHost(),
       messages: messages.map(publicMessage),
+      callers: Object.fromEntries(
+        Object.entries(callers).map(([ip, entry]) => [
+          ip,
+          { name: entry.name || '', rings: entry.rings || 0 }
+        ])
+      ),
       queue: queue.length,
       busy: Boolean(room)
     });
@@ -1275,7 +1281,13 @@ function handleVisitorMessage(ws, message) {
       if (messages.length > MAX_MESSAGES) messages = messages.slice(-MAX_MESSAGES);
       saveMessages();
       send(ws, { type: 'message-sent', id: record.id, at: record.at });
-      if (host) send(host, { type: 'message', message: publicMessage(record) });
+      if (host) {
+        send(host, {
+          type: 'message',
+          message: publicMessage(record),
+          caller: callerInfoFor(record.ip)
+        });
+      }
       log(`message received: ${name} ip=${record.ip || 'unknown'}`);
       return;
     }
@@ -1333,7 +1345,12 @@ function handleHostMessage(ws, message) {
       entry.name = name;
       callers[ip] = entry;
       saveCallers();
-      send(ws, { type: 'caller-label-updated', ip, customName: name });
+      send(ws, {
+        type: 'caller-label-updated',
+        ip,
+        customName: name,
+        rings: entry.rings || 0
+      });
       log(`caller label updated: ip=${ip} name=${name || '(cleared)'}`);
       return;
     }

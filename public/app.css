@@ -3158,3 +3158,54 @@ body.visitor-body .message-status.is-error {
     margin-left: 0;
   }
 }
+
+
+.incoming-caller-info {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.host-message-caller {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.host-message-calls {
+  color: var(--warn);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.host-message-label-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+
+.host-message-label-row label {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.host-message-label-input {
+  width: min(190px, 100%);
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.72rem;
+}
+
+.host-message-label-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

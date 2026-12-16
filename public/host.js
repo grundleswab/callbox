@@ -40,6 +40,7 @@
     callerName: $('#callerName'),
     callerInitial: $('#callerInitial'),
     incomingMeta: $('#incomingMeta'),
+    incomingCallerInfo: $('#incomingCallerInfo'),
     acceptBtn: $('#acceptBtn'),
     declineBtn: $('#declineBtn'),
     acceptError: $('#acceptError'),
@@ -96,8 +97,12 @@
     micMeter: null,
     micLabelText: 'Mic',
     messages: [],
+    callers: {},
     callerIp: '',
-    callerLabelTimer: null
+    callerLabelTimer: null,
+    pendingIp: '',
+    pendingRings: 0,
+    pendingCustomName: ''
   };
 
   state.devices = loadDevicePrefs();
@@ -150,15 +155,18 @@
   });
   els.playTap.addEventListener('click', () => C.playRemote(els.remoteVideo, els.playTap));
   els.messagesClearBtn.addEventListener('click', clearMessages);
+  els.messagesList.addEventListener('change', (event) => {
+    const input = event.target.closest('.host-message-label-input');
+    if (!input) return;
+    const ip = input.dataset.callerIp || '';
+    if (!ip) return;
+    updateCallerLabel(ip, input.value);
+  });
   els.hostCallLabelInput.addEventListener('input', () => {
     clearTimeout(state.callerLabelTimer);
     state.callerLabelTimer = setTimeout(() => {
-      if (!state.callerIp || !state.rpc || !state.rpc.connected) return;
-      state.rpc.send({
-        type: 'caller-label',
-        ip: state.callerIp,
-        name: els.hostCallLabelInput.value.slice(0, 40)
-      });
+      if (!state.callerIp) return;
+      updateCallerLabel(state.callerIp, els.hostCallLabelInput.value);
     }, 350);
   });
   els.hostCallLabelInput.addEventListener('keydown', (event) => {
@@ -228,6 +236,10 @@
           ? message.trustedCallers
           : [];
         state.messages = Array.isArray(message.messages) ? message.messages.slice() : [];
+        state.callers =
+          message.callers && typeof message.callers === 'object' && !Array.isArray(message.callers)
+            ? { ...message.callers }
+            : {};
         renderTrustedCallers();
         renderMessages();
         applyConfig();
@@ -266,6 +278,10 @@
 
       case 'message':
         if (message.message && typeof message.message === 'object') {
+          if (message.caller && typeof message.caller === 'object') {
+            const ip = message.caller.ip || message.message.ip || '';
+            if (ip) state.callers[ip] = { name: message.caller.customName || '', rings: Number(message.caller.rings) || 0 };
+          }
           state.messages.push(message.message);
           if (state.messages.length > 100) state.messages = state.messages.slice(-100);
           renderMessages();
@@ -283,8 +299,19 @@
         break;
 
       case 'caller-label-updated':
-        if (state.callerIp && message.ip === state.callerIp && document.activeElement !== els.hostCallLabelInput) {
-          els.hostCallLabelInput.value = message.customName || '';
+        if (message.ip) {
+          const entry = state.callers[message.ip] || { name: '', rings: 0 };
+          entry.name = message.customName || '';
+          if (Number.isFinite(Number(message.rings))) entry.rings = Number(message.rings);
+          state.callers[message.ip] = entry;
+          if (state.callerIp === message.ip && document.activeElement !== els.hostCallLabelInput) {
+            els.hostCallLabelInput.value = entry.name;
+          }
+          if (state.pendingIp === message.ip) {
+            state.pendingCustomName = entry.name;
+            renderIncomingCallerInfo();
+          }
+          renderMessages();
         }
         break;
 
@@ -606,6 +633,15 @@
     state.pendingName = message.name || 'Guest';
     state.pendingPriority = priority;
     state.pendingBusy = busy;
+    state.pendingIp = typeof message.ip === 'string' ? message.ip : '';
+    state.pendingRings = Number.isFinite(Number(message.rings)) ? Number(message.rings) : 0;
+    state.pendingCustomName = typeof message.customName === 'string' ? message.customName : '';
+    if (state.pendingIp) {
+      const entry = state.callers[state.pendingIp] || { name: '', rings: 0 };
+      if (state.pendingCustomName && !entry.name) entry.name = state.pendingCustomName;
+      if (state.pendingRings) entry.rings = state.pendingRings;
+      state.callers[state.pendingIp] = entry;
+    }
 
     els.callerName.textContent = state.pendingName;
     els.callerInitial.textContent = C.initial(state.pendingName);
@@ -615,6 +651,7 @@
         ? 'is a trusted caller. Accepting will end the current call.'
         : 'is a trusted caller.'
       : 'is asking to talk';
+    renderIncomingCallerInfo();
     els.acceptError.hidden = true;
     restoreAcceptButtons();
     C.show(els.incomingModal, true);
@@ -644,6 +681,10 @@
     state.pendingId = null;
     state.pendingPriority = false;
     state.pendingBusy = false;
+    state.pendingIp = '';
+    state.pendingRings = 0;
+    state.pendingCustomName = '';
+    if (els.incomingCallerInfo) C.show(els.incomingCallerInfo, false);
     clearTimeout(state.acceptTimer);
     state.acceptTimer = null;
     C.stopRing();
@@ -719,8 +760,14 @@
     const callerIp = typeof caller.ip === 'string' ? caller.ip : '';
     const callerRings = Number.isFinite(Number(caller.rings)) ? Number(caller.rings) : 0;
     state.callerIp = callerIp;
+    if (callerIp) {
+      state.callers[callerIp] = {
+        name: typeof caller.customName === 'string' ? caller.customName : (state.callers[callerIp]?.name || ''),
+        rings: callerRings
+      };
+    }
     els.hostCallIp.textContent = callerIp ? `IP ${callerIp}` : 'IP unknown';
-    els.hostCallRings.textContent = `Rang ${callerRings} ${callerRings === 1 ? 'time' : 'times'}`;
+    els.hostCallRings.textContent = `Called ${callerRings} ${callerRings === 1 ? 'time' : 'times'}`;
     els.hostCallLabelInput.value = typeof caller.customName === 'string' ? caller.customName : '';
     els.hostCallLabelInput.disabled = !callerIp;
     els.callPeer.textContent = priority ? `${peerName} · Priority` : peerName;
@@ -1073,6 +1120,57 @@
     state.rpc.send({ type: 'clear-messages' });
   }
 
+  function callerEntry(ip) {
+    if (!ip) return { name: '', rings: 0 };
+    const entry = state.callers[ip];
+    return {
+      name: entry && entry.name ? entry.name : '',
+      rings: entry && Number.isFinite(Number(entry.rings)) ? Number(entry.rings) : 0
+    };
+  }
+
+  function callerInfoText(ip, rings, customName) {
+    const parts = [];
+    if (customName) parts.push(customName);
+    if (ip) parts.push(`IP ${ip}`);
+    const count = Number.isFinite(Number(rings)) ? Number(rings) : 0;
+    parts.push(`Called ${count} ${count === 1 ? 'time' : 'times'}`);
+    return parts.join(' · ');
+  }
+
+  function renderIncomingCallerInfo() {
+    if (!els.incomingCallerInfo) return;
+    if (!state.pendingIp) {
+      C.show(els.incomingCallerInfo, false);
+      return;
+    }
+    els.incomingCallerInfo.textContent = callerInfoText(
+      state.pendingIp,
+      state.pendingRings,
+      state.pendingCustomName
+    );
+    C.show(els.incomingCallerInfo, true);
+  }
+
+  function updateCallerLabel(ip, rawName) {
+    if (!ip) return;
+    const name = String(rawName || '').trim().slice(0, 40);
+    const entry = state.callers[ip] || { name: '', rings: 0 };
+    entry.name = name;
+    state.callers[ip] = entry;
+    if (state.callerIp === ip && document.activeElement !== els.hostCallLabelInput) {
+      els.hostCallLabelInput.value = name;
+    }
+    if (state.pendingIp === ip) {
+      state.pendingCustomName = name;
+      renderIncomingCallerInfo();
+    }
+    renderMessages();
+    if (state.rpc && state.rpc.connected) {
+      state.rpc.send({ type: 'caller-label', ip, name });
+    }
+  }
+
   function formatMessageTime(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value || '';
@@ -1093,25 +1191,57 @@
     if (els.messagesEmpty) C.show(els.messagesEmpty, list.length === 0);
     if (els.messagesClearBtn) els.messagesClearBtn.disabled = list.length === 0;
     for (const item of list) {
+      const ip = item.ip || '';
+      const caller = callerEntry(ip);
+      const displayName = caller.name || item.name || 'Guest';
+
       const card = document.createElement('article');
       card.className = 'host-message';
 
       const meta = document.createElement('div');
       meta.className = 'host-message-meta';
       const name = document.createElement('strong');
-      name.textContent = item.name || 'Guest';
+      name.textContent = displayName;
       const time = document.createElement('time');
       time.dateTime = item.at || '';
       time.textContent = formatMessageTime(item.at);
-      const ip = document.createElement('span');
-      ip.className = 'host-message-ip';
-      ip.textContent = item.ip ? `IP ${item.ip}` : 'IP unknown';
-      meta.append(name, time, ip);
+      const ipEl = document.createElement('span');
+      ipEl.className = 'host-message-ip';
+      ipEl.textContent = ip ? `IP ${ip}` : 'IP unknown';
+      const calls = document.createElement('span');
+      calls.className = 'host-message-calls';
+      calls.textContent = `Called ${caller.rings} ${caller.rings === 1 ? 'time' : 'times'}`;
+      meta.append(name);
+      if (caller.name && item.name && caller.name !== item.name) {
+        const original = document.createElement('span');
+        original.className = 'host-message-caller';
+        original.textContent = item.name;
+        meta.append(original);
+      }
+      meta.append(time, ipEl, calls);
+
+      const labelRow = document.createElement('div');
+      labelRow.className = 'host-message-label-row';
+      const labelText = document.createElement('label');
+      const inputId = `msg-label-${item.id || Math.random().toString(36).slice(2)}`;
+      labelText.htmlFor = inputId;
+      labelText.textContent = 'Name this IP';
+      const labelInput = document.createElement('input');
+      labelInput.id = inputId;
+      labelInput.className = 'host-message-label-input';
+      labelInput.type = 'text';
+      labelInput.maxLength = 40;
+      labelInput.dataset.callerIp = ip;
+      labelInput.placeholder = item.name || 'Name this IP';
+      labelInput.autocomplete = 'off';
+      labelInput.disabled = !ip;
+      labelInput.value = caller.name;
+      labelRow.append(labelText, labelInput);
 
       const text = document.createElement('p');
       text.className = 'host-message-text';
       text.textContent = item.text || '';
-      card.append(meta, text);
+      card.append(meta, labelRow, text);
       els.messagesList.appendChild(card);
     }
   }
